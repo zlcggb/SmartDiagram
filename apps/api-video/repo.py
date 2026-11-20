@@ -268,6 +268,12 @@ def finish_analysis(
             mark_posts_outdated_for_video(str(row["video_id"]), str(task_id))
         except Exception as e:
             logger.warning("同步社区过时标记失败: %s", e)
+        try:
+            from wiki_service import schedule_auto_ingest
+
+            schedule_auto_ingest(str(task_id))
+        except Exception as e:
+            logger.warning("触发 Wiki 自动编译失败: %s", e)
 
 
 def resolve_analysis_id_by_prefix(hex_prefix: str) -> str | None:

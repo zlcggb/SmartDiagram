@@ -336,3 +336,50 @@ export interface CommunityCommentReport {
   reporter_email?: string;
   comment_author_email?: string;
 }
+
+export interface WikiNode {
+  id: string;
+  slug: string;
+  title: string;
+  version: number;
+  video_count: number;
+  conflict_count: number;
+}
+
+export interface WikiGraph {
+  nodes: WikiNode[];
+  edges: { source: string; target: string; weight?: number }[];
+}
+
+export interface WikiSource {
+  id: string;
+  claim: string;
+  ts_seconds: number;
+  video_id: string;
+  analysis_id: string;
+  video_title: string;
+}
+
+export interface WikiConflict {
+  id: string;
+  source_a_id: string | null;
+  source_b_id: string | null;
+  reason: string;
+  status: 'open' | 'resolved';
+}
+
+export interface WikiPage {
+  slug: string;
+  title: string;
+  definition: string;
+  version: number;
+  updated_at: string | null;
+  sources: WikiSource[];
+  conflicts: WikiConflict[];
+  related: { slug: string; title: string }[];
+}
+
+export interface WikiUsage {
+  quota: { limit: number; used: number; remaining: number };
+  pending: number;
+}

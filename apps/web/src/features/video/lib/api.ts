@@ -12,6 +12,9 @@ import type {
   UploadMeta,
   VideoGuestQuota,
   VideoInfo,
+  WikiGraph,
+  WikiPage,
+  WikiUsage,
 } from './types';
 
 export const VIDEO_API_PREFIX = '/video-api';
@@ -818,3 +821,27 @@ export function resolveAdminCommentReport(
   });
 }
 
+
+// ───────── 视频研报 Wiki（须登录） ─────────
+
+export function fetchWikiGraph(): Promise<WikiGraph> {
+  return request<WikiGraph>('/wiki/graph');
+}
+
+export function fetchWikiPage(slug: string): Promise<WikiPage> {
+  return request<WikiPage>(`/wiki/pages/${encodeURIComponent(slug)}`);
+}
+
+export function fetchWikiUsage(): Promise<WikiUsage> {
+  return request<WikiUsage>('/wiki/usage');
+}
+
+export function ingestWikiPending(): Promise<{ queued: number }> {
+  return request('/wiki/ingest-pending', { method: 'POST' });
+}
+
+export function ingestWikiAnalysis(
+  analysisId: string,
+): Promise<{ status: 'done' | 'skipped'; concepts: number }> {
+  return request(`/wiki/ingest/${encodeURIComponent(analysisId)}`, { method: 'POST' });
+}

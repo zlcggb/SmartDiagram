@@ -244,6 +244,7 @@ Studio 设计稿按页懒加载最近 5 个 `SlideDesignVersion`；版本导航�
 | 智能测验（Study Deck & 全卷） | `components/QuizPanel.tsx`（🎴 闯关卡片 + 📋 紧凑电子全卷双模式、底部固定操作栏、PostgreSQL + `localStorage` 双重持久化） |
 | 学习记录 / 文档中心 / 更新记录 / 管理台 | `pages/VideoHistoryPage.tsx` + `pages/VideoDocsPage.tsx`（`/video/docs`）+ `pages/VideoChangelogPage.tsx`（`/video/changelog`）+ `pages/VideoAdminPage.tsx` |
 | AI 视觉教练探索沙盒（独立目录） | `features/video-coach-lab/pages/VideoCoachLabPage.tsx`（`/video/coach-lab` · `/video/coach`）+ `lib/edgePerceptionEngine.ts`（MediaPipe 模型与 WASM 托管于 Cloudflare R2 `${VITE_PUBLIC_FILE_BASE}/mediapipe/`，L1 像素帧差门控、30fps 骨骼角度 HUD、2×2 时序网格合成、A/B 消融对比与一键转入学习闭环） |
+| 学习知识网络（Wiki 图谱） | `pages/VideoWikiPage.tsx`（`/video/wiki`，仅登录；右侧词条详情/矛盾并列/来源跳转研报，右上角回填历史研报）+ `components/WikiGraphCanvas.tsx`（reactflow + dagre，节点宽度=被引用视频数，红框=有未决矛盾） |
 | API 与本地历史 | `lib/api.ts`（base = `/video-api/api`）+ `lib/guestHistory.ts` |
 
 ---
@@ -354,6 +355,7 @@ PPT 导演视频的矩形聚焦由 `SlideNarration.focusPlanJson` 与 `alignment
          ├─ intent_router.py / qa.py        : 系统 1 (共享 shared-jeff :8001, 0.78 高置信门控) + 系统 2 三阶段 SSE 流式问答
          ├─ quiz_generator.py / ai_routes.py: 时间桶均匀采样 + 研报骨架双源 6 题极速出题、状态与成绩双写持久化
          ├─ media_token.py                  : 10 位自包含 HMAC 短码 (/video?s=<code >) 免登录只读分享与沙盒试做
+         ├─ wiki_*.py                       : 研报 LLM Wiki（用户私有）：研报完成后异步编译为概念词条+证据链+矛盾并列，独立日额度 (/api/wiki/*，表见 migrations/008_wiki.sql)
          ├─ coach_lab/                      : 独立 AI 视觉教练探索沙盒 (/api/coach-lab/*)，支持 2×2 时序网格+骨骼锚点 SSE 流、A/B 基准对比实验与一键桥接复盘闭环
          └─ docs_routes.py                  : 读取 docs/video/*.md 驱动 /video/docs 文档中心
 ```
@@ -394,6 +396,7 @@ PPT 导演视频的矩形聚焦由 `SlideNarration.focusPlanJson` 与 `alignment
 | 改 PPTX 渲染 | `packages/ppt-renderer/` + `service-ppt-renderer/` |
 | 改 PPT 导演配音 / 字幕 / 矩形聚焦 | `service-ppt-renderer/src/routes/media.ts` + `src/lib/audioAlignment.ts` + `src/lib/focusResolver.ts` + `packages/agents/src/speechScriptPlan.ts` + `packages/ppt-renderer/src/focusOverlay.ts` |
 | 改视频学习模块（前端/后端） | `apps/web/src/features/video/` + `apps/api-video/`（`:4020`，代理前缀 `/video-api/*`，数据库 `vidgrab`，专项文档 `docs/video/`） |
+| 改研报 LLM Wiki（编译 prompt/冲突协议 / 编译逻辑 / 写库与读取 / 额度 / 前端图谱） | `apps/api-video/wiki_schema.py` / `wiki_compiler.py` / `wiki_repo.py`+`wiki_service.py` / `wiki_quota.py`（`VIDEO_WIKI_AUTO`、`VIDEO_WIKI_DAILY_LIMIT`）/ `apps/web/src/features/video/pages/VideoWikiPage.tsx` |
 | 改视频学习助手宣传片（独立制作工程） | `scripts/promo-v4/remotion/`；手机竖版入口 `src/vertical/Vertical.tsx`，独立场景与字幕布局在 `src/vertical/`；手机布局入口 `src/mobile/Mobile.tsx`；高清版 `MobileHD` / `MobileHDProof` / `MobileHDCover`，390×636手机布局按3倍像素绘制采集，采集容器 `scripts/promo-v4/mobile_capture.html`、编码 `prepare_mobile.py --hidpi`、验收 `finish_mobile.py --hidpi`，高清交付 `docs/video/promo-mobile-hidpi-20261024/`；旧1倍采集版 `MobilePromo` 保留追溯（`promo-mobile-rerecord-20261024/`）；完整原画居中对照 `src/vertical/CenteredPreview.tsx`；原生分辨率取景 `scripts/promo-v4/prepare_vertical.py`，成片检查与打包 `finish_vertical.py`；竖版交付 `docs/video/promo-vertical-20261024/`，方案对照 `docs/video/promo-revision-20261024/` |
 | 改生产路由 | `gateway/nginx.conf` |
 | 改本地 proxy | `apps/web/vite.config.ts` |

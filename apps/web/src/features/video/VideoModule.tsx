@@ -4,6 +4,7 @@ import './video.css';
 import { VideoShell } from './components/VideoShell';
 import { VideoWorkspacePage } from './pages/VideoWorkspacePage';
 import { VideoHistoryPage } from './pages/VideoHistoryPage';
+import { VideoWikiPage } from './pages/VideoWikiPage';
 import { VideoDocsPage } from './pages/VideoDocsPage';
 import { VideoChangelogPage } from './pages/VideoChangelogPage';
 import { VideoAdminPage } from './pages/VideoAdminPage';
@@ -20,6 +21,7 @@ export const VideoModule: React.FC = () => {
         <Route path="coach-lab" element={<VideoCoachLabPage />} />
         <Route path="coach" element={<VideoCoachLabPage />} />
         <Route path="history" element={<VideoHistoryPage />} />
+        <Route path="wiki" element={<VideoWikiPage />} />
         <Route path="community" element={<VideoCommunityPage />} />
         <Route path="community/users/:userId" element={<VideoCommunityUserProfilePage />} />
         <Route path="community/:postId" element={<VideoCommunityPostPage />} />

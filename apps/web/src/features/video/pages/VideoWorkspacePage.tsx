@@ -733,6 +733,18 @@ export const VideoWorkspacePage: React.FC = () => {
     return null;
   }, [cookieBrowser, download.downloadUrl, download.ready, info?.webpage_url, uploadMeta?.file_id, useCookies]);
 
+  // 知识网络来源跳转：`?analysis=<id>&t=<秒>`，研报与播放器就绪后定位一次
+  const seekParam = Number(searchParams.get('t') || '');
+  const seekedKeyRef = useRef('');
+  useEffect(() => {
+    if (!(seekParam > 0) || summary.status !== 'done' || !playerConfig) return;
+    const key = `${targetLookupId}:${seekParam}`;
+    if (seekedKeyRef.current === key) return;
+    seekedKeyRef.current = key;
+    setMobilePlayerCollapsed(false);
+    videoPlayerRef.current?.seekTo(seekParam);
+  }, [seekParam, summary.status, playerConfig, targetLookupId]);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:overflow-hidden">
       {!isReadOnlyShare && (

@@ -318,6 +318,20 @@ export const VideoShell: React.FC<{ children: React.ReactNode }> = ({ children }
             </NavLink>
 
             <NavLink
+              to="/video/wiki"
+              className={({ isActive }) =>
+                `inline-flex items-center gap-1.5 rounded-full px-3 py-1 transition-all ${
+                  isActive
+                    ? 'bg-white font-semibold text-[#0071e3] shadow-2xs'
+                    : 'font-medium text-slate-600 hover:text-slate-900'
+                }`
+              }
+            >
+              <span>🕸️</span>
+              <span>知识网络</span>
+            </NavLink>
+
+            <NavLink
               to="/video/community"
               className={({ isActive }) =>
                 `inline-flex items-center gap-1.5 rounded-full px-3 py-1 transition-all ${
@@ -516,6 +530,23 @@ export const VideoShell: React.FC<{ children: React.ReactNode }> = ({ children }
             <path d="M3.05 11a9 9 0 1 1 .5 4m-.5 5v-5h5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
           <span>学习记录</span>
+        </NavLink>
+
+        <NavLink
+          to="/video/wiki"
+          className={({ isActive }) =>
+            `flex min-w-[56px] flex-col items-center justify-center gap-0.5 rounded-xl py-0.5 text-[10.5px] transition-transform active:scale-95 ${
+              isActive ? 'font-semibold text-[#0071e3]' : 'font-medium text-[#86868b]'
+            }`
+          }
+        >
+          <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+            <circle cx="6" cy="6" r="2.5" />
+            <circle cx="18" cy="8" r="2.5" />
+            <circle cx="12" cy="18" r="2.5" />
+            <path d="M8.3 7l7.4 1M7.3 8l3.5 8M16.7 10l-3.5 6" strokeLinecap="round" />
+          </svg>
+          <span>知识网络</span>
         </NavLink>
 
         <NavLink
