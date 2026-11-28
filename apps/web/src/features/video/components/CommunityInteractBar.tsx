@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  deleteCommunityComment,
   fetchCommunityComments,
   postCommunityComment,
   reportCommunityComment,
@@ -9,6 +10,7 @@ import {
 } from '../lib/api';
 import type { CommunityComment, CommunityPost } from '../lib/types';
 import { AuthorChip } from './AuthorChip';
+import { useVideoDialog } from './VideoDialog';
 
 export interface CommunityInteractBarProps {
   post: CommunityPost;
@@ -36,8 +38,10 @@ export const CommunityInteractBar: React.FC<CommunityInteractBarProps> = ({
   const [syncing, setSyncing] = useState(false);
   const [reportedIds, setReportedIds] = useState<Record<string, boolean>>({});
   const [reportingCommentId, setReportingCommentId] = useState<string | null>(null);
+  const [deletingCommentId, setDeletingCommentId] = useState<string | null>(null);
   const [reportReason, setReportReason] = useState('');
   const [reportNotice, setReportNotice] = useState('');
+  const { confirm: confirmDialog, notify, dialogElement } = useVideoDialog();
 
   useEffect(() => {
     setLiked(Boolean(post.liked ?? post.viewer_liked));
@@ -133,6 +137,42 @@ export const CommunityInteractBar: React.FC<CommunityInteractBarProps> = ({
     }
   };
 
+  const handleDeleteComment = async (c: CommunityComment) => {
+    if (deletingCommentId) return;
+    const ok = await confirmDialog({
+      title: '删除这条评论？',
+      message: '删除后其他人将无法看到该评论，此操作不可撤销。',
+      confirmText: '确认删除',
+      cancelText: '取消',
+      danger: true,
+    });
+    if (!ok) return;
+
+    setDeletingCommentId(c.id);
+    setCommentError('');
+    try {
+      const res = await deleteCommunityComment(c.id);
+      setComments((prev) => prev.filter((item) => item.id !== c.id));
+      if (reportingCommentId === c.id) {
+        setReportingCommentId(null);
+        setReportReason('');
+      }
+      const nextCount =
+        typeof res?.comment_count === 'number'
+          ? res.comment_count
+          : Math.max(0, commentCount - 1);
+      setCommentCount(nextCount);
+      onPostUpdated?.({ comment_count: nextCount });
+      notify('评论已删除', 'info');
+    } catch (e: unknown) {
+      const msg = e instanceof Error && e.message ? e.message : '删除评论失败';
+      setCommentError(msg);
+      notify(msg, 'error');
+    } finally {
+      setDeletingCommentId(null);
+    }
+  };
+
   return (
     <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
       {post.status === 'outdated' && (
@@ -208,7 +248,7 @@ export const CommunityInteractBar: React.FC<CommunityInteractBarProps> = ({
                   />
                   <div className="flex shrink-0 items-center gap-2">
                     <span>{String(c.created_at || '').slice(0, 16).replace('T', ' ')}</span>
-                    {currentUserId && (c.author_id || c.user_id) !== currentUserId && (
+                    {currentUserId && (c.user_id || c.author_id) && String(c.user_id || c.author_id) !== String(currentUserId) && (
                       <button
                         type="button"
                         disabled={Boolean(reportedIds[c.id])}
@@ -222,6 +262,17 @@ export const CommunityInteractBar: React.FC<CommunityInteractBarProps> = ({
                         title="举报不当评论"
                       >
                         {reportedIds[c.id] ? '已举报' : '举报'}
+                      </button>
+                    )}
+                    {((currentUserId && (c.user_id || c.author_id) && String(c.user_id || c.author_id) === String(currentUserId)) || post.is_author) && (
+                      <button
+                        type="button"
+                        disabled={deletingCommentId === c.id}
+                        onClick={() => void handleDeleteComment(c)}
+                        className="rounded px-1.5 py-0.5 text-[10.5px] text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:cursor-default disabled:opacity-50"
+                        title="删除评论"
+                      >
+                        {deletingCommentId === c.id ? '删除中…' : '删除'}
                       </button>
                     )}
                   </div>
@@ -291,6 +342,7 @@ export const CommunityInteractBar: React.FC<CommunityInteractBarProps> = ({
           <p className="mt-1.5 text-[11.5px] text-rose-600">{commentError}</p>
         )}
       </div>
+      {dialogElement}
     </div>
   );
 };

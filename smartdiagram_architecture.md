@@ -61,7 +61,7 @@ SmartDiagram/
 │   │   └── Prisma + PPTX 渲染 + 资料存储
 │   │
 │   └── api-video/                # 视频学习助手 FastAPI（:4020，/video-api/*）
-│       └── main.py / summarizer.py / downloader.py / quiz_generator.py / coach_lab/ / migrations/
+│       └── main.py / dns_fallback.py / cookie_store.py / summarizer.py / downloader.py / quiz_generator.py / coach_lab/ / migrations/
 │
 ├── packages/
 │   ├── slide-ir/                 # PPT IR 与 SmartSlide DSL
@@ -238,11 +238,11 @@ Studio 设计稿按页懒加载最近 5 个 `SlideDesignVersion`；版本导航�
 
 | 关注点 | 文件 |
 |--------|------|
-| 模块入口与专属顶栏 | `VideoModule.tsx` + `components/VideoShell.tsx`（隐藏模拟桌面顶栏，左侧品牌点击重置首页，中央 Portal 嵌入紧凑视频切换条，右侧集成学习记录/文档中心/更新记录） |
-| 核心工作台 | `pages/VideoWorkspacePage.tsx` + `components/HeroInputSection.tsx` + `components/VideoPlayer.tsx` + `components/VideoDownloadCard.tsx`（平台彩色徽章、100% 自动流式保存） |
-| AI 研报 / 导图 / 问答 | `components/SummaryPanel.tsx` + `components/MindmapElixirCanvas.tsx`（支持一键发送至 `/diagram` 画布深度编辑）+ `lib/markdown.ts`（CJK 富文本、可视化流程卡片、原生 SVG 保护） |
+| 模块入口与专属顶栏 | `VideoModule.tsx` + `components/VideoShell.tsx`（隐藏模拟桌面顶栏，左侧品牌点击重置首页，中央 Portal 嵌入紧凑视频切换条，登录后自动上云认领游客历史并支持跨刷新续接个人 Cookie 弹窗，右侧集成学习记录/文档中心/更新记录） |
+| 核心工作台 | `pages/VideoWorkspacePage.tsx` + `components/HeroInputSection.tsx`（含 412/461 Cookie 报错排查引导）+ `components/VideoPlayer.tsx`（含 B 站有声合并流优先与 DASH 单轨提示）+ `components/VideoDownloadCard.tsx`（平台彩色徽章、100% 自动流式保存） |
+| AI 研报 / 导图 / 问答 | `components/SummaryPanel.tsx`（支持未登录发布社区自动续接认领）+ `components/VideoMindmapCanvas.tsx`（激活 `SMARTDIAGRAM_MIND_ELIXIR_THEME` 分支色板，支持一键发送至 `/diagram` 画布深度编辑）+ `lib/markdown.ts`（CJK 富文本、可视化流程卡片、原生 SVG 保护） |
 | 智能测验（Study Deck & 全卷） | `components/QuizPanel.tsx`（🎴 闯关卡片 + 📋 紧凑电子全卷双模式、底部固定操作栏、PostgreSQL + `localStorage` 双重持久化） |
-| 学习记录 / 文档中心 / 更新记录 / 管理台 | `pages/VideoHistoryPage.tsx` + `pages/VideoDocsPage.tsx`（`/video/docs`）+ `pages/VideoChangelogPage.tsx`（`/video/changelog`）+ `pages/VideoAdminPage.tsx` |
+| 学习记录 / 文档中心 / 更新记录 / 管理台 | `pages/VideoHistoryPage.tsx` + `pages/VideoDocsPage.tsx`（`/video/docs`）+ `pages/VideoChangelogPage.tsx`（`/video/changelog`）+ `pages/VideoAdminPage.tsx`（含全站 `AdminCookieManagement.tsx` 与一键探活）+ `components/UserCookieModal.tsx` + `lib/cookieGuideMatrix.ts` |
 | AI 视觉教练探索沙盒（独立目录） | `features/video-coach-lab/pages/VideoCoachLabPage.tsx`（`/video/coach-lab` · `/video/coach`）+ `lib/edgePerceptionEngine.ts`（MediaPipe 模型与 WASM 托管于 Cloudflare R2 `${VITE_PUBLIC_FILE_BASE}/mediapipe/`，L1 像素帧差门控、30fps 骨骼角度 HUD、2×2 时序网格合成、A/B 消融对比与一键转入学习闭环） |
 | 学习知识网络（Wiki 图谱） | `pages/VideoWikiPage.tsx`（`/video/wiki`，仅登录；右侧词条详情/矛盾并列/来源跳转研报，右上角回填历史研报）+ `components/WikiGraphCanvas.tsx`（reactflow + dagre，节点宽度=被引用视频数，红框=有未决矛盾） |
 | API 与本地历史 | `lib/api.ts`（base = `/video-api/api`）+ `lib/guestHistory.ts` |
@@ -350,7 +350,9 @@ PPT 导演视频的矩形聚焦由 `SlideNarration.focusPlanJson` 与 `alignment
 ```
 浏览器 /video-api/api/*
     → api-video (Python FastAPI, :4020)
-         ├─ downloader.py / media_routes.py : yt-dlp 跨平台解析、HTTP 206 Range 流式播放与自动续签、一键下载
+         ├─ downloader.py / media_routes.py / dns_fallback.py : yt-dlp & 小红书（含零依赖 HTML 兜底）/B站（独立 Session 隔离、有声 `durl` 优先、DASH 代理降级）直链解析（DoH 回退）、HTTP 206 Range 流式播放与自动续签、一键下载
+         ├─ cookie_store.py / platform_cookies.py             : 个人/全站/环境变量/匿名四级 Cookie 优先级（Docker 卷 `PLATFORM_COOKIES_DIR` 持久化）、Netscape cookies.txt 管理与探活校验（`/api/admin/platform-cookies(/verify)`、`/api/auth/me/platform-cookies`）
+         ├─ community_routes.py / library_routes.py / repo.py : 内网学习社区、游客分析批量/发布认领（`/api/library/claim`）与评论删除/举报治理
          ├─ cloud_asr.py / summarizer.py    : 6 线程切片并发 ASR + 主总结与双语字幕并行生成 (35.4s)
          ├─ intent_router.py / qa.py        : 系统 1 (共享 shared-jeff :8001, 0.78 高置信门控) + 系统 2 三阶段 SSE 流式问答
          ├─ quiz_generator.py / ai_routes.py: 时间桶均匀采样 + 研报骨架双源 6 题极速出题、状态与成绩双写持久化
@@ -369,7 +371,7 @@ PPT 导演视频的矩形聚焦由 `SlideNarration.focusPlanJson` 与 `alignment
 | **Platform** | deploy / docker | `DB_PASSWORD`、`GATEWAY_PORT`、`PPT_INTERNAL_API_SECRET` |
 | **Diagram** | api-diagram / web | `DIAGRAM_DATABASE_URL`、`REDIS_URL`、`OPENAI_*`、`AUTH_*`、`OBJECT_STORAGE_BACKEND`（`r2`/`s3`/`local`）、`S3_*`、`VITE_PUBLIC_FILE_BASE` |
 | **PPT** | api-ppt + renderer | `DATABASE_URL`（ppt_agent）、`AI_*`、`STORAGE_DIR` |
-| **Video** | api-video + jeff | `VIDEO_DATABASE_URL`（vidgrab）、`TYPESAFE_BASE_URL`（`http://shared-jeff:8001`）、`TYPESAFE_API_KEY`、`ASR_MODEL` |
+| **Video** | api-video + jeff | `VIDEO_DATABASE_URL`（vidgrab）、`TYPESAFE_BASE_URL`（`http://shared-jeff:8001`）、`TYPESAFE_API_KEY`、`ASR_MODEL`、`PLATFORM_COOKIES_DIR`、`DOH_FALLBACK` |
 
 **切勿混库**：`DIAGRAM_DATABASE_URL` → `smartdiagram`；`DATABASE_URL` → `ppt_agent`；`VIDEO_DATABASE_URL` → `vidgrab`。
 

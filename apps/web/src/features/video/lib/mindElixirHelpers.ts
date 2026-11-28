@@ -1,3 +1,5 @@
+import type { Theme } from 'mind-elixir';
+
 /**
  * 复用 SmartDiagram 原生 MindmapCanvas (apps/web/src/features/diagram/ui/MindmapCanvas.tsx)
  * 的核心转换、HTML 实体解码与二阶自适应居中算法。
@@ -19,6 +21,35 @@ export const BRANCH_PALETTE: BranchColor[] = [
   { main: '#2563eb', light: '#eff6ff', border: '#bfdbfe' },
   { main: '#db2777', light: '#fdf2f8', border: '#fbcfe8' },
 ];
+
+export const SMARTDIAGRAM_MIND_ELIXIR_THEME: Theme = {
+  name: 'SmartDiagram',
+  type: 'light',
+  palette: BRANCH_PALETTE.map((item) => item.main),
+  cssVar: {
+    '--node-gap-x': '30px',
+    '--node-gap-y': '10px',
+    '--main-gap-x': '65px',
+    '--main-gap-y': '45px',
+    '--root-radius': '14px',
+    '--main-radius': '10px',
+    '--root-color': '#ffffff',
+    '--root-bgcolor': '#6366f1',
+    '--root-border-color': 'rgba(0, 0, 0, 0)',
+    '--main-color': '#0f172a',
+    '--main-bgcolor': '#ffffff',
+    '--main-bgcolor-transparent': 'rgba(255, 255, 255, 0.9)',
+    '--topic-padding': '4px 8px',
+    '--color': '#0f172a',
+    '--bgcolor': '#f8fafc',
+    '--selected': '#6366f1',
+    '--accent-color': '#6366f1',
+    '--panel-color': '#0f172a',
+    '--panel-bgcolor': '#ffffff',
+    '--panel-border-color': '#e2e8f0',
+    '--map-padding': '50px 80px',
+  },
+};
 
 /**
  * 使用浏览器原生 DOMParser 彻底剥离 markmap-lib 生成的 HTML 标签并解码所有 &#x....; 实体

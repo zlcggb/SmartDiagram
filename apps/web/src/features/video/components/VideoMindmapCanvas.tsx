@@ -3,6 +3,7 @@ import MindElixir from 'mind-elixir';
 import 'mind-elixir/style.css';
 import { Transformer } from 'markmap-lib';
 import {
+  SMARTDIAGRAM_MIND_ELIXIR_THEME,
   convertToMindElixir,
   fitWithPadding,
   normalizeMindmapMarkdown,
@@ -267,6 +268,7 @@ export const VideoMindmapCanvas = forwardRef<VideoMindmapCanvasHandle, VideoMind
             toolBar: false,
             scaleMin: 0.1,
             scaleMax: 2.0,
+            theme: SMARTDIAGRAM_MIND_ELIXIR_THEME,
           });
           me.init(data);
           mindInstanceRef.current = me;

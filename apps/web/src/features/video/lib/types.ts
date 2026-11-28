@@ -383,3 +383,62 @@ export interface WikiUsage {
   quota: { limit: number; used: number; remaining: number };
   pending: number;
 }
+
+export interface CookieFileMeta {
+  configured: boolean;
+  updated_at?: string | null;
+  size_bytes?: number | null;
+}
+
+export interface CookiePlatformFlags {
+  has_bilibili: boolean;
+  has_xiaohongshu: boolean;
+  has_xhs_web_session: boolean;
+}
+
+export interface AdminCookieManagementStatus {
+  admin_configured: boolean;
+  admin: CookieFileMeta;
+  platforms: CookiePlatformFlags;
+  effective_source: 'admin' | 'user' | 'env_file' | 'legacy_file' | 'anonymous' | string;
+  anonymous_pool?: {
+    configured: boolean;
+    updated_at?: string | null;
+    size_bytes?: number | null;
+    platforms?: CookiePlatformFlags;
+  };
+  runtime?: {
+    bilibili?: Record<string, any>;
+    xiaohongshu?: Record<string, any>;
+  };
+}
+
+export interface UserCookieStatus {
+  user_configured: boolean;
+  user: CookieFileMeta;
+  admin_configured: boolean;
+  effective_source: 'admin' | 'user' | 'env_file' | 'legacy_file' | 'anonymous' | string;
+  hint: string;
+}
+
+export interface ClaimGuestAnalysesResult {
+  ok: boolean;
+  claimed_ids: string[];
+  claimed_count: number;
+  skipped_ids: string[];
+}
+
+export interface PlatformCookieVerifyItem {
+  ok: boolean;
+  logged_in: boolean;
+  is_vip?: boolean;
+  uname?: string;
+  message: string;
+}
+
+export interface AdminCookieVerifyResult {
+  checked_at: string;
+  effective_source: string;
+  bilibili: PlatformCookieVerifyItem;
+  xiaohongshu: PlatformCookieVerifyItem;
+}

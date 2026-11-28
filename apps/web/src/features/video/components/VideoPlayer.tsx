@@ -345,14 +345,40 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
 
   if (!config) return null;
 
+  const showDashAudioNotice =
+    Boolean(playback?.dash_separate_audio) &&
+    playback?.mode !== 'embed' &&
+    !loading &&
+    !recovering &&
+    !error;
+
   return (
     <div
-      className={`relative overflow-hidden rounded-2xl bg-black shadow-sm ${
+      className={
         isPortrait
-          ? 'mx-auto h-[200px] w-full sm:h-[240px] lg:h-auto lg:aspect-[9/16] lg:max-w-[min(100%,390px)] lg:max-h-[66vh]'
-          : 'h-[200px] w-full sm:h-[240px] lg:h-auto lg:aspect-video lg:max-h-[54vh]'
-      }`}
+          ? 'mx-auto flex w-full flex-col gap-2 lg:max-w-[min(100%,390px)]'
+          : 'flex w-full flex-col gap-2'
+      }
     >
+      {showDashAudioNotice && (
+        <div
+          role="status"
+          className="flex items-start gap-2 rounded-xl border border-amber-200/80 bg-amber-50/90 px-3 py-2 text-[11.5px] leading-relaxed text-amber-800 shadow-2xs"
+        >
+          <span className="mt-0.5 shrink-0 text-amber-600" aria-hidden="true">
+            ℹ️
+          </span>
+          <span>B 站 DASH 流：当前仅代理视频轨，可能无伴音；完整音画请下载或配置登录 Cookie。</span>
+        </div>
+      )}
+
+      <div
+        className={`relative overflow-hidden rounded-2xl bg-black shadow-sm ${
+          isPortrait
+            ? 'mx-auto h-[200px] w-full sm:h-[240px] lg:h-auto lg:aspect-[9/16] lg:max-w-[min(100%,390px)] lg:max-h-[66vh]'
+            : 'h-[200px] w-full sm:h-[240px] lg:h-auto lg:aspect-video lg:max-h-[54vh]'
+        }`}
+      >
       {(loading || recovering) && (
         <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-slate-950/85 text-xs text-white/85">
           <div className="h-6 w-6 animate-spin rounded-full border-2 border-white/25 border-t-white" />
@@ -436,6 +462,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
           referrerPolicy="strict-origin-when-cross-origin"
         />
       )}
+      </div>
     </div>
   );
 });

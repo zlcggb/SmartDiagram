@@ -1,7 +1,10 @@
 import { readAuthSession } from '@/shared/lib/config/auth';
 import { readGuestSession } from '@/shared/lib/config/guestSession';
 import type {
+  AdminCookieManagementStatus,
+  AdminCookieVerifyResult,
   ChatRouterMeta,
+  ClaimGuestAnalysesResult,
   CommunityActivityResponse,
   CommunityComment,
   CommunityCommentReport,
@@ -10,6 +13,7 @@ import type {
   QuizData,
   QuizScoreResult,
   UploadMeta,
+  UserCookieStatus,
   VideoGuestQuota,
   VideoInfo,
   WikiGraph,
@@ -41,32 +45,186 @@ export function resolveVideoMediaUrl(src?: string | null): string {
   return src;
 }
 
-async function request<T = any>(path: string, options: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    credentials: 'include',
-    cache: 'no-store',
-    headers: getAuthHeaders({
-      'Content-Type': 'application/json',
-      'Cache-Control': 'no-cache',
-      ...((options.headers as Record<string, string>) || {}),
-    }),
-    ...options,
-  });
+type ApiError = Error & { code?: string; status?: number };
 
-  const isJson = (res.headers.get('content-type') || '').includes('application/json');
-  const data = isJson ? await res.json() : await res.text();
+function createApiError(message: string, code: string, status?: number): ApiError {
+  const err = new Error(message) as ApiError;
+  err.code = code;
+  if (typeof status === 'number') {
+    err.status = status;
+  }
+  return err;
+}
+
+function normalizeHeaders(headersInit?: HeadersInit): Record<string, string> {
+  if (!headersInit) return {};
+  if (typeof Headers !== 'undefined' && headersInit instanceof Headers) {
+    return Object.fromEntries(headersInit.entries());
+  }
+  if (Array.isArray(headersInit)) {
+    return Object.fromEntries(headersInit);
+  }
+  return { ...(headersInit as Record<string, string>) };
+}
+
+async function request<T = any>(
+  path: string,
+  options: RequestInit & { timeoutMs?: number } = {},
+): Promise<T> {
+  const { timeoutMs, headers: customHeaders, body, signal: externalSignal, ...restOptions } = options;
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
+
+  const baseHeaders: Record<string, string> = {
+    'Cache-Control': 'no-cache',
+  };
+  if (!isFormData) {
+    baseHeaders['Content-Type'] = 'application/json';
+  }
+  const mergedHeaders = getAuthHeaders({
+    ...baseHeaders,
+    ...normalizeHeaders(customHeaders),
+  });
+  if (isFormData) {
+    delete mergedHeaders['Content-Type'];
+    delete mergedHeaders['content-type'];
+  }
+
+  const controller = new AbortController();
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const onExternalAbort = () => controller.abort();
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+  if (timeoutMs && timeoutMs > 0) {
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      credentials: 'include',
+      cache: 'no-store',
+      ...restOptions,
+      body,
+      headers: mergedHeaders,
+      signal: controller.signal,
+    });
+  } catch (rawErr: unknown) {
+    const errName =
+      typeof rawErr === 'object' && rawErr !== null && 'name' in rawErr
+        ? String((rawErr as { name?: unknown }).name || '')
+        : '';
+    if (timedOut || errName === 'AbortError') {
+      const secText = timeoutMs ? `（已等待约 ${Math.round(timeoutMs / 1000)} 秒）` : '';
+      throw createApiError(
+        `请求超时${secText}。小红书请确认粘贴的是 App「分享」复制的完整 https 链接；B 站/YouTube 请稍后重试或检查网络代理。`,
+        'timeout',
+        408,
+      );
+    }
+    const rawMsg =
+      rawErr instanceof Error
+        ? rawErr.message
+        : typeof rawErr === 'object' && rawErr !== null && 'message' in rawErr
+          ? String((rawErr as { message?: unknown }).message || '')
+          : '';
+    const isNetworkError =
+      rawErr instanceof TypeError ||
+      /Failed to fetch|NetworkError|Load failed|fetch/i.test(rawMsg);
+    throw createApiError(
+      isNetworkError
+        ? '无法连接视频助手后端服务，请检查网络或确认后端服务已启动后重试。'
+        : rawMsg || '网络请求失败，请稍后重试',
+      isNetworkError ? 'backend_unreachable' : 'network_error',
+      0,
+    );
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
+  }
+
+  const contentType = res.headers.get('content-type') || '';
+  const isJson = contentType.includes('application/json');
+  let data: unknown = null;
+  if (isJson) {
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+  } else {
+    data = await res.text().catch(() => '');
+  }
 
   if (!res.ok) {
-    const detail = isJson ? data?.detail : null;
-    const msg =
-      (typeof detail === 'object' && detail?.message) ||
-      (typeof detail === 'string' ? detail : null) ||
-      (isJson && data?.message) ||
-      `请求失败 (${res.status})`;
-    const err = new Error(msg) as Error & { code?: string; status?: number };
-    err.code = (typeof detail === 'object' && detail?.code) || 'generic';
-    err.status = res.status;
-    throw err;
+    const dataObj =
+      isJson && data && typeof data === 'object' ? (data as Record<string, unknown>) : null;
+    const detail = dataObj ? dataObj.detail : null;
+    const detailObj =
+      detail && typeof detail === 'object' ? (detail as Record<string, unknown>) : null;
+    const rawDetailMsg =
+      (detailObj && typeof detailObj.message === 'string' && detailObj.message) ||
+      (typeof detail === 'string' && detail.trim()) ||
+      (dataObj && typeof dataObj.message === 'string' && dataObj.message.trim()) ||
+      '';
+    const rawDetailStr =
+      detailObj ? JSON.stringify(detailObj) : String(detail || data || '');
+    const detailCode = detailObj && typeof detailObj.code === 'string' ? detailObj.code : '';
+
+    if (detailCode === 'db_unavailable' || detailCode === 'auth_unconfigured') {
+      throw createApiError(
+        rawDetailMsg || '服务暂不可用，请稍后重试。',
+        detailCode,
+        res.status,
+      );
+    }
+
+    if (res.status === 401) {
+      throw createApiError(
+        rawDetailMsg || '请先登录后再进行操作',
+        'unauthorized',
+        401,
+      );
+    }
+
+    if (res.status === 503 || res.status === 500) {
+      const isDbNotReady =
+        detailCode === 'db_unavailable' ||
+        /database|postgres|db_ready|数据库/i.test(rawDetailStr);
+      if (isDbNotReady) {
+        throw createApiError(
+          rawDetailMsg || '服务暂不可用：数据库未就绪，请稍后重试。',
+          'db_unavailable',
+          res.status,
+        );
+      }
+      throw createApiError(
+        rawDetailMsg && !/^Internal Server Error$/i.test(rawDetailMsg)
+          ? rawDetailMsg
+          : res.status === 503
+            ? '视频助手服务暂未就绪，请稍后重试。'
+            : '视频助手服务内部异常 (500)，请稍后重试。',
+        detailCode || (res.status === 503 ? 'service_unavailable' : 'server_error'),
+        res.status,
+      );
+    }
+
+    throw createApiError(
+      rawDetailMsg || `请求失败 (${res.status})`,
+      detailCode || 'generic',
+      res.status,
+    );
   }
   return data as T;
 }
@@ -74,6 +232,7 @@ async function request<T = any>(path: string, options: RequestInit = {}): Promis
 export function parseVideo(url: string, opts: { useCookies?: boolean; browser?: string | null } = {}): Promise<VideoInfo> {
   return request<VideoInfo>('/info', {
     method: 'POST',
+    timeoutMs: 90000,
     body: JSON.stringify({
       url,
       browser: opts.useCookies ? opts.browser || 'firefox' : opts.browser || null,
@@ -97,6 +256,7 @@ export function prepareMedia(opts: {
   mime?: string;
   stream_type?: string;
   orientation?: string;
+  dash_separate_audio?: boolean;
   warning?: string;
 }> {
   const body: Record<string, any> = {};
@@ -450,6 +610,13 @@ export function deleteMyVideo(videoId: string) {
   return request(`/library/videos/${encodeURIComponent(videoId)}`, { method: 'DELETE' });
 }
 
+export function claimGuestAnalyses(analysisIds: string[]): Promise<ClaimGuestAnalysesResult> {
+  return request<ClaimGuestAnalysesResult>('/library/claim', {
+    method: 'POST',
+    body: JSON.stringify({ analysis_ids: analysisIds }),
+  });
+}
+
 export function fetchAdminStats(): Promise<any> {
   return request('/admin/stats');
 }
@@ -566,6 +733,52 @@ export function updateAuthProfile(payload: {
   return request('/auth/profile', {
     method: 'PATCH',
     body: JSON.stringify(payload),
+  });
+}
+
+// ── 平台 Cookie 管理（管理员全局 / 用户个人） ──
+
+export function fetchAdminPlatformCookies(): Promise<AdminCookieManagementStatus> {
+  return request<AdminCookieManagementStatus>('/admin/platform-cookies');
+}
+
+export function uploadAdminPlatformCookies(file: File): Promise<AdminCookieManagementStatus> {
+  const fd = new FormData();
+  fd.append('file', file);
+  return request<AdminCookieManagementStatus>('/admin/platform-cookies', {
+    method: 'POST',
+    body: fd,
+  });
+}
+
+export function deleteAdminPlatformCookies(): Promise<AdminCookieManagementStatus> {
+  return request<AdminCookieManagementStatus>('/admin/platform-cookies', {
+    method: 'DELETE',
+  });
+}
+
+export function verifyAdminPlatformCookies(): Promise<AdminCookieVerifyResult> {
+  return request<AdminCookieVerifyResult>('/admin/platform-cookies/verify', {
+    method: 'POST',
+  });
+}
+
+export function fetchMyPlatformCookies(): Promise<UserCookieStatus> {
+  return request<UserCookieStatus>('/auth/me/platform-cookies');
+}
+
+export function uploadMyPlatformCookies(file: File): Promise<UserCookieStatus> {
+  const fd = new FormData();
+  fd.append('file', file);
+  return request<UserCookieStatus>('/auth/me/platform-cookies', {
+    method: 'POST',
+    body: fd,
+  });
+}
+
+export function deleteMyPlatformCookies(): Promise<UserCookieStatus> {
+  return request<UserCookieStatus>('/auth/me/platform-cookies', {
+    method: 'DELETE',
   });
 }
 
@@ -735,6 +948,17 @@ export function reportCommunityComment(
     method: 'POST',
     body: JSON.stringify({ reason }),
   });
+}
+
+export function deleteCommunityComment(
+  commentId: string,
+): Promise<{ ok: boolean; post_id: string; comment_count: number }> {
+  return request<{ ok: boolean; post_id: string; comment_count: number }>(
+    `/community/comments/${encodeURIComponent(commentId)}`,
+    {
+      method: 'DELETE',
+    },
+  );
 }
 
 export function fetchCommunityUserMe(): Promise<CommunityUserProfile> {

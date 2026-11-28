@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { readAuthSession } from '@/shared/lib/config/auth';
 import {
@@ -64,10 +64,33 @@ export const VideoHistoryPage: React.FC = () => {
     }
   };
 
+  const loadVideosRef = useRef(loadVideos);
+  const searchQueryRef = useRef(searchQuery);
+
+  useEffect(() => {
+    loadVideosRef.current = loadVideos;
+    searchQueryRef.current = searchQuery;
+  });
+
   useEffect(() => {
     void loadVideos('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const handleGuestClaimed = (event: Event) => {
+      if (!readAuthSession()?.access_token) return;
+      void loadVideosRef.current(searchQueryRef.current);
+      const count = Number((event as CustomEvent<{ count?: number }>).detail?.count || 0);
+      if (count > 0) {
+        notify(`已自动同步 ${count} 条本地学习记录到您的账号`, 'success');
+      }
+    };
+    window.addEventListener('vidgrab:guest-claimed', handleGuestClaimed);
+    return () => {
+      window.removeEventListener('vidgrab:guest-claimed', handleGuestClaimed);
+    };
+  }, [notify]);
 
   const handleDelete = async (item: any) => {
     const ok = await confirmDialog({

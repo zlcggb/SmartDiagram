@@ -12,11 +12,12 @@ import {
   updateAdminUser,
 } from '../lib/api';
 import type { CommunityCommentReport, CommunityPost } from '../lib/types';
+import { AdminCookieManagement } from '../components/AdminCookieManagement';
 import { useVideoDialog } from '../components/VideoDialog';
 
 export const VideoAdminPage: React.FC = () => {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'videos' | 'community'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'videos' | 'community' | 'cookies'>('overview');
   const [loading, setLoading] = useState(false);
   const { confirm: confirmDialog, notify, dialogElement } = useVideoDialog();
 
@@ -221,7 +222,7 @@ export const VideoAdminPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex rounded-xl border border-slate-200 bg-slate-100/80 p-1">
+        <div className="flex flex-wrap rounded-xl border border-slate-200 bg-slate-100/80 p-1">
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
@@ -271,6 +272,15 @@ export const VideoAdminPage: React.FC = () => {
                 {commentReportsTotal}
               </span>
             )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('cookies')}
+            className={`rounded-lg px-3.5 py-1.5 text-[13px] font-medium transition ${
+              activeTab === 'cookies' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+            }`}
+          >
+            Cookie 管理
           </button>
         </div>
       </div>
@@ -693,6 +703,9 @@ export const VideoAdminPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {activeTab === 'cookies' && <AdminCookieManagement />}
+
       {dialogElement}
     </div>
   );

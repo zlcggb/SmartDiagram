@@ -30,6 +30,51 @@ import { QuizPanel } from './QuizPanel';
 import { useVideoDialog } from './VideoDialog';
 import { VideoMindmapCanvas, type VideoMindmapCanvasHandle } from './VideoMindmapCanvas';
 
+const PENDING_PUBLISH_STORAGE_KEY = 'vidgrab_pending_publish_after_login';
+const PENDING_PUBLISH_TTL_MS = 10 * 60 * 1000;
+
+function writePendingPublishTask(taskId: string): void {
+  if (typeof window === 'undefined' || !taskId) return;
+  try {
+    window.sessionStorage.setItem(
+      PENDING_PUBLISH_STORAGE_KEY,
+      JSON.stringify({ taskId, ts: Date.now() }),
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function consumePendingPublishTask(taskId: string): boolean {
+  if (typeof window === 'undefined' || !taskId) return false;
+  try {
+    const raw = window.sessionStorage.getItem(PENDING_PUBLISH_STORAGE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as { taskId?: string; ts?: number };
+    if (!parsed?.ts || Date.now() - parsed.ts > PENDING_PUBLISH_TTL_MS) {
+      window.sessionStorage.removeItem(PENDING_PUBLISH_STORAGE_KEY);
+      return false;
+    }
+    if (parsed.taskId === taskId) {
+      window.sessionStorage.removeItem(PENDING_PUBLISH_STORAGE_KEY);
+      return true;
+    }
+    return false;
+  } catch {
+    window.sessionStorage.removeItem(PENDING_PUBLISH_STORAGE_KEY);
+    return false;
+  }
+}
+
+function clearPendingPublishTask(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(PENDING_PUBLISH_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
 interface SummaryPanelProps {
   summary: SummaryState;
   translation: TranslationState;
@@ -150,7 +195,9 @@ export const SummaryPanel: React.FC<SummaryPanelProps> = ({
 }) => {
   const navigate = useNavigate();
   const session = usePlatformAuth((state) => state.session);
+  const loginOpen = usePlatformAuth((state) => state.loginOpen);
   const openLogin = usePlatformAuth((state) => state.openLogin);
+  const pendingPublishAfterLoginRef = useRef(false);
   const [targetLang, setTargetLang] = useState('zh');
   const [transLang, setTransLang] = useState('zh');
   const [reportStyle, setReportStyle] = useState('deep_report');
@@ -293,6 +340,7 @@ export const SummaryPanel: React.FC<SummaryPanelProps> = ({
   }, [partialTranscript.length]);
 
   useEffect(() => {
+    pendingPublishAfterLoginRef.current = false;
     setQuestionInput('');
     setAsking(false);
     setChatMessages(Array.isArray(result?.chat_history) ? [...result.chat_history] : []);
@@ -320,24 +368,55 @@ export const SummaryPanel: React.FC<SummaryPanelProps> = ({
     };
   }, [summaryTaskId, isDone, readOnly, session?.access_token]);
 
-  const handleOneClickPublishCommunity = async () => {
-    if (!summaryTaskId || communityBusy) return;
-    if (!session) {
-      openLogin();
-      return;
-    }
+  const executePublishCommunity = async (taskId: string) => {
+    if (!taskId || communityBusy) return;
     setCommunityBusy(true);
     try {
-      const post = await publishCommunityPost(summaryTaskId, true);
+      const post = await publishCommunityPost(taskId, true);
       setCommunityPost({ ...post, status: post.status || 'published' });
       setJustPublishedToast(true);
       notify('已一键发布到学习社区', 'success');
       setTimeout(() => setJustPublishedToast(false), 3000);
-    } catch (e: any) {
-      notify(e?.message || '发布到社区失败', 'error');
+    } catch (e: unknown) {
+      const msg = e instanceof Error && e.message ? e.message : '发布到社区失败';
+      notify(msg, 'error');
     } finally {
       setCommunityBusy(false);
     }
+  };
+
+  useEffect(() => {
+    if (!loginOpen && !session?.access_token && pendingPublishAfterLoginRef.current) {
+      pendingPublishAfterLoginRef.current = false;
+      clearPendingPublishTask();
+    }
+  }, [loginOpen, session?.access_token]);
+
+  useEffect(() => {
+    if (!session?.access_token || !summaryTaskId || readOnly || !isDone) {
+      return;
+    }
+    const shouldPublish =
+      pendingPublishAfterLoginRef.current || consumePendingPublishTask(summaryTaskId);
+    if (!shouldPublish) {
+      return;
+    }
+    pendingPublishAfterLoginRef.current = false;
+    clearPendingPublishTask();
+    void executePublishCommunity(summaryTaskId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.access_token, summaryTaskId, readOnly, isDone]);
+
+  const handleOneClickPublishCommunity = async () => {
+    if (!summaryTaskId || communityBusy) return;
+    if (!session?.access_token) {
+      pendingPublishAfterLoginRef.current = true;
+      writePendingPublishTask(summaryTaskId);
+      notify('请先登录平台账号，当前 AI 研报已保留，登录后将自动发布到学习社区', 'info');
+      openLogin();
+      return;
+    }
+    await executePublishCommunity(summaryTaskId);
   };
 
   const handleWithdrawCommunity = async () => {

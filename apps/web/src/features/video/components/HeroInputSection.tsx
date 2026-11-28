@@ -1,6 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
+import {
+  COOKIE_PLATFORM_MATRIX,
+  COOKIE_POLICY_LABELS,
+  getCookieErrorGuidance,
+} from '../lib/cookieGuideMatrix';
 import type { UploadMeta, VideoGuestQuota } from '../lib/types';
 
 interface HeroInputSectionProps {
@@ -88,12 +93,16 @@ export const HeroInputSection: React.FC<HeroInputSectionProps> = ({
   const [isDragOver, setIsDragOver] = useState(false);
   const [localUploadError, setLocalUploadError] = useState('');
   const [showLogin, setShowLogin] = useState(false);
+  const [expandedMatrixKey, setExpandedMatrixKey] = useState<string | null>(null);
   const [navSlot, setNavSlot] = useState<HTMLElement | null>(null);
   const [mobileActionSlot, setMobileActionSlot] = useState<HTMLElement | null>(null);
   const [mobileSubheaderSlot, setMobileSubheaderSlot] = useState<HTMLElement | null>(null);
   const [mobileSwitcherOpen, setMobileSwitcherOpen] = useState(false);
 
   const isLoginError = GUIDED_CODES.includes(errorCode);
+  const cookieGuidance = error ? getCookieErrorGuidance(errorCode, error) : null;
+  const currentErrorKey = `${errorCode}::${error}`;
+  const showGuidanceMatrix = expandedMatrixKey === currentErrorKey;
 
   useEffect(() => {
     const el = mobileUrlTextareaRef.current;
@@ -520,7 +529,101 @@ export const HeroInputSection: React.FC<HeroInputSectionProps> = ({
                   </div>
                 )}
 
-                {error && <p className="mt-3 text-[12.5px] text-red-500">{error}</p>}
+                {error && (
+                  <div className="mt-3 space-y-2.5">
+                    <p className="text-[12.5px] text-rose-600">{error}</p>
+
+                    {cookieGuidance && (
+                      <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 p-3.5 text-left">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`rounded-md px-2 py-0.5 text-[10.5px] font-bold ${
+                              cookieGuidance.platform === 'bilibili'
+                                ? 'bg-blue-100 text-blue-700'
+                                : cookieGuidance.platform === 'xiaohongshu'
+                                  ? 'bg-rose-100 text-rose-700'
+                                  : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {cookieGuidance.platform === 'bilibili'
+                              ? 'B 站排查'
+                              : cookieGuidance.platform === 'xiaohongshu'
+                                ? '小红书排查'
+                                : 'Cookie 排查'}
+                          </span>
+                          <span className="text-[13px] font-semibold text-slate-900">
+                            {cookieGuidance.title}
+                          </span>
+                        </div>
+
+                        <p className="mt-1.5 text-[12px] leading-relaxed text-slate-600">
+                          {cookieGuidance.summary}
+                        </p>
+
+                        <ul className="mt-2 list-disc space-y-1 pl-4 text-[12px] leading-relaxed text-slate-700">
+                          {cookieGuidance.actions.map((act, idx) => (
+                            <li key={idx}>{act}</li>
+                          ))}
+                        </ul>
+
+                        <div className="mt-3 flex flex-wrap items-center gap-2.5">
+                          {cookieGuidance.canUploadPersonalCookie && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (typeof window !== 'undefined') {
+                                  window.dispatchEvent(
+                                    new CustomEvent('vidgrab:open-user-cookie-modal'),
+                                  );
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 rounded-full bg-blue-600 px-3.5 py-1.5 text-[12px] font-semibold text-white shadow-2xs transition hover:bg-blue-700"
+                            >
+                              <span>🍪</span>
+                              <span>配置个人 Cookie</span>
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedMatrixKey((prev) =>
+                                prev === currentErrorKey ? null : currentErrorKey,
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-medium text-slate-700 transition hover:bg-slate-50"
+                          >
+                            <span>{showGuidanceMatrix ? '收起平台策略速查 ▲' : '平台 Cookie 策略速查 ▼'}</span>
+                          </button>
+                        </div>
+
+                        {showGuidanceMatrix && (
+                          <div className="mt-3 overflow-hidden rounded-lg border border-slate-200/90 bg-white">
+                            <div className="border-b border-slate-100 bg-slate-50/80 px-3 py-1.5 text-[11px] font-semibold text-slate-500">
+                              各平台 Cookie 策略速查（个人覆盖优先于全站 Cookie）
+                            </div>
+                            <div className="divide-y divide-slate-100">
+                              {COOKIE_PLATFORM_MATRIX.map((row) => (
+                                <div
+                                  key={row.id}
+                                  className="flex flex-col gap-0.5 px-3 py-2 text-[11.5px] sm:flex-row sm:items-baseline sm:gap-2"
+                                >
+                                  <div className="flex shrink-0 items-center gap-1.5 sm:w-44">
+                                    <span className="font-semibold text-slate-900">{row.name}</span>
+                                    <span className="rounded bg-slate-100 px-1.5 py-0.2 text-[10.5px] text-slate-600">
+                                      {COOKIE_POLICY_LABELS[row.cookie]}
+                                    </span>
+                                  </div>
+                                  <span className="text-slate-600">{row.note}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 

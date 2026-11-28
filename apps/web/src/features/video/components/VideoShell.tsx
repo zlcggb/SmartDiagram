@@ -2,7 +2,48 @@ import React, { useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { isAdminSession } from '@/shared/lib/config/auth';
 import { usePlatformAuth } from '@/shared/store/authStore';
-import { fetchAuthMe, updateAuthProfile } from '../lib/api';
+import { claimGuestAnalyses, fetchAuthMe, updateAuthProfile } from '../lib/api';
+import { listGuestVideos, removeGuestVideo } from '../lib/guestHistory';
+import { UserCookieModal } from './UserCookieModal';
+
+const PENDING_USER_COOKIE_MODAL_KEY = 'vidgrab_pending_open_user_cookie';
+const PENDING_USER_COOKIE_TTL_MS = 10 * 60 * 1000;
+
+function markPendingUserCookieModal() {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(
+      PENDING_USER_COOKIE_MODAL_KEY,
+      JSON.stringify({ ts: Date.now() }),
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearPendingUserCookieModal() {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(PENDING_USER_COOKIE_MODAL_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function consumeValidPendingUserCookieModal(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const raw = window.sessionStorage.getItem(PENDING_USER_COOKIE_MODAL_KEY);
+    if (!raw) return false;
+    window.sessionStorage.removeItem(PENDING_USER_COOKIE_MODAL_KEY);
+    const parsed = JSON.parse(raw) as { ts?: unknown };
+    const ts = typeof parsed?.ts === 'number' ? parsed.ts : 0;
+    return Number.isFinite(ts) && ts > 0 && Date.now() - ts <= PENDING_USER_COOKIE_TTL_MS;
+  } catch {
+    clearPendingUserCookieModal();
+    return false;
+  }
+}
 
 function fileToCompressedAvatarDataUrl(file: File, maxSide = 128): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -59,9 +100,12 @@ export const VideoShell: React.FC<{ children: React.ReactNode }> = ({ children }
     searchParams.get('s') || (searchParams.get('share') && searchParams.get('analysis')),
   );
   const session = usePlatformAuth((state) => state.session);
+  const loginOpen = usePlatformAuth((state) => state.loginOpen);
   const openLogin = usePlatformAuth((state) => state.openLogin);
   const logout = usePlatformAuth((state) => state.logout);
   const isAdmin = isAdminSession(session);
+  const wasLoginOpenRef = useRef(false);
+  const claimedTokenRef = useRef('');
 
   const [videoProfile, setVideoProfile] = useState<{
     id: string;
@@ -85,6 +129,7 @@ export const VideoShell: React.FC<{ children: React.ReactNode }> = ({ children }
   const [avatarPreview, setAvatarPreview] = useState('');
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileError, setProfileError] = useState('');
+  const [userCookieModalOpen, setUserCookieModalOpen] = useState(false);
 
   useEffect(() => {
     if (!session?.access_token) {
@@ -108,6 +153,101 @@ export const VideoShell: React.FC<{ children: React.ReactNode }> = ({ children }
     return () => {
       cancelled = true;
     };
+  }, [session?.access_token]);
+
+  useEffect(() => {
+    const handleOpenUserCookieModal = () => {
+      setUserMenuOpen(false);
+      if (session?.access_token) {
+        setUserCookieModalOpen(true);
+      } else {
+        markPendingUserCookieModal();
+        openLogin('请先登录后配置个人解析 Cookie');
+      }
+    };
+    window.addEventListener('vidgrab:open-user-cookie-modal', handleOpenUserCookieModal);
+    return () => {
+      window.removeEventListener('vidgrab:open-user-cookie-modal', handleOpenUserCookieModal);
+    };
+  }, [session?.access_token, openLogin]);
+
+  useEffect(() => {
+    if (loginOpen) {
+      wasLoginOpenRef.current = true;
+      return;
+    }
+    if (wasLoginOpenRef.current) {
+      wasLoginOpenRef.current = false;
+      if (!session?.access_token) {
+        clearPendingUserCookieModal();
+      }
+    }
+  }, [loginOpen, session?.access_token]);
+
+  useEffect(() => {
+    if (!session?.access_token) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      if (consumeValidPendingUserCookieModal()) {
+        setUserCookieModalOpen(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.access_token]);
+
+  useEffect(() => {
+    const token = session?.access_token || '';
+    if (!token) {
+      claimedTokenRef.current = '';
+      return;
+    }
+    if (claimedTokenRef.current === token) return;
+    claimedTokenRef.current = token;
+
+    const seenIds = new Set<string>();
+    const taskIds: string[] = [];
+    for (const item of listGuestVideos()) {
+      const tid = typeof item.summary_task_id === 'string' ? item.summary_task_id.trim() : '';
+      if (!tid || seenIds.has(tid)) continue;
+      seenIds.add(tid);
+      taskIds.push(tid);
+      if (taskIds.length >= 50) break;
+    }
+    if (taskIds.length === 0) return;
+
+    void (async () => {
+      try {
+        const res = await claimGuestAnalyses(taskIds);
+        if (!usePlatformAuth.getState().session?.access_token) return;
+        const claimedIds = Array.isArray(res?.claimed_ids) ? res.claimed_ids : [];
+        if (claimedIds.length > 0) {
+          const claimedSet = new Set(claimedIds);
+          for (const item of listGuestVideos()) {
+            const tid =
+              typeof item.summary_task_id === 'string' ? item.summary_task_id.trim() : '';
+            const matched =
+              (tid && claimedSet.has(tid)) ||
+              claimedSet.has(item.id) ||
+              (item.id.startsWith('guest_') && claimedSet.has(item.id.slice('guest_'.length)));
+            if (matched) {
+              removeGuestVideo(item.id);
+            }
+          }
+        }
+        if ((res?.claimed_count || 0) > 0) {
+          window.dispatchEvent(
+            new CustomEvent('vidgrab:guest-claimed', {
+              detail: { count: res.claimed_count },
+            }),
+          );
+        }
+      } catch {
+        // 静默降级，不打扰用户正常使用
+      }
+    })();
   }, [session?.access_token]);
 
   useEffect(() => {
@@ -449,6 +589,18 @@ export const VideoShell: React.FC<{ children: React.ReactNode }> = ({ children }
                     <span>修改头像</span>
                   </button>
 
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUserMenuOpen(false);
+                      setUserCookieModalOpen(true);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-[12.5px] font-medium text-slate-700 transition hover:bg-slate-100 cursor-pointer"
+                  >
+                    <span>🍪</span>
+                    <span>解析 Cookie（个人）</span>
+                  </button>
+
                   <div className="my-1 border-t border-slate-100" />
 
                   <button
@@ -742,6 +894,11 @@ export const VideoShell: React.FC<{ children: React.ReactNode }> = ({ children }
           </div>
         </div>
       )}
+
+      <UserCookieModal
+        open={Boolean(session?.access_token) && userCookieModalOpen}
+        onClose={() => setUserCookieModalOpen(false)}
+      />
     </div>
   );
 };
