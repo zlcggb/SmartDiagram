@@ -23,7 +23,8 @@ def daily_limit() -> int:
         return 30
 
 
-def status(user_id: str) -> dict:
+def status(user_id: str, is_admin: bool = False) -> dict:
+    """查询用户今日 Wiki 编译额度状态。"""
     limit = daily_limit()
     with db_cursor() as cur:
         cur.execute(
@@ -32,12 +33,38 @@ def status(user_id: str) -> dict:
         )
         row = cur.fetchone()
     used = int(row["count"]) if row else 0
-    return {"limit": limit, "used": used, "remaining": max(0, limit - used)}
+    return {
+        "limit": limit,
+        "used": used,
+        "remaining": 999999 if is_admin else max(0, limit - used),
+        "unlimited": bool(is_admin),
+    }
 
 
-def consume(user_id: str) -> dict:
+def consume(user_id: str, is_admin: bool = False) -> dict:
+    """原子扣减今日 Wiki 编译额度；管理员不设上限但仍记录用量。"""
     limit = daily_limit()
     with db_cursor() as cur:
+        if is_admin:
+            cur.execute(
+                """
+                INSERT INTO wiki_usage (user_id, day, count)
+                VALUES (%s, CURRENT_DATE, 1)
+                ON CONFLICT (user_id, day)
+                DO UPDATE SET count = wiki_usage.count + 1, updated_at = now()
+                RETURNING count
+                """,
+                (user_id,),
+            )
+            row = cur.fetchone()
+            used = int(row["count"]) if row else 1
+            return {
+                "limit": limit,
+                "used": used,
+                "remaining": 999999,
+                "unlimited": True,
+            }
+
         cur.execute(
             """
             INSERT INTO wiki_usage (user_id, day, count)
@@ -51,6 +78,11 @@ def consume(user_id: str) -> dict:
         )
         row = cur.fetchone()
     if not row:
-        raise WikiQuotaExceeded(status(user_id))
+        raise WikiQuotaExceeded(status(user_id, is_admin=False))
     used = int(row["count"])
-    return {"limit": limit, "used": used, "remaining": max(0, limit - used)}
+    return {
+        "limit": limit,
+        "used": used,
+        "remaining": max(0, limit - used),
+        "unlimited": False,
+    }

@@ -3,6 +3,7 @@ import { readGuestSession } from '@/shared/lib/config/guestSession';
 import type {
   AdminCookieManagementStatus,
   AdminCookieVerifyResult,
+  ChatAction,
   ChatRouterMeta,
   ClaimGuestAnalysesResult,
   CommunityActivityResponse,
@@ -12,11 +13,18 @@ import type {
   CommunityUserProfile,
   QuizData,
   QuizScoreResult,
+  SummaryResult,
+  SummaryTiming,
+  TranscriptSegment,
   UploadMeta,
   UserCookieStatus,
   VideoGuestQuota,
   VideoInfo,
+  WikiChatMessage,
+  WikiCitation,
   WikiGraph,
+  WikiIngestItem,
+  WikiJobStatus,
   WikiPage,
   WikiUsage,
 } from './types';
@@ -67,7 +75,7 @@ function normalizeHeaders(headersInit?: HeadersInit): Record<string, string> {
   return { ...(headersInit as Record<string, string>) };
 }
 
-async function request<T = any>(
+async function request<T = unknown>(
   path: string,
   options: RequestInit & { timeoutMs?: number } = {},
 ): Promise<T> {
@@ -259,7 +267,7 @@ export function prepareMedia(opts: {
   dash_separate_audio?: boolean;
   warning?: string;
 }> {
-  const body: Record<string, any> = {};
+  const body: Record<string, unknown> = {};
   if (opts.fileId) body.file_id = opts.fileId;
   else if (opts.url) body.url = opts.url;
   if (opts.formatId) body.format_id = opts.formatId;
@@ -287,7 +295,7 @@ export function uploadMedia(file: File, onProgress?: (pct: number) => void): Pro
       };
     }
     xhr.onload = () => {
-      let data: any = null;
+      let data: unknown = null;
       try {
         data = JSON.parse(xhr.responseText || '{}');
       } catch {
@@ -298,13 +306,15 @@ export function uploadMedia(file: File, onProgress?: (pct: number) => void): Pro
         resolve(data as UploadMeta);
         return;
       }
-      const detail = data?.detail;
+      const dataObj = isPlainRecord(data) ? data : null;
+      const detail = dataObj ? dataObj.detail : null;
+      const detailObj = isPlainRecord(detail) ? detail : null;
       const msg =
-        (typeof detail === 'object' && detail?.message) ||
+        (detailObj && typeof detailObj.message === 'string' && detailObj.message) ||
         (typeof detail === 'string' ? detail : null) ||
         `上传失败 (${xhr.status})`;
       const err = new Error(msg) as Error & { code?: string; status?: number };
-      err.code = (typeof detail === 'object' && detail?.code) || 'upload_failed';
+      err.code = (detailObj && typeof detailObj.code === 'string' && detailObj.code) || 'upload_failed';
       err.status = xhr.status;
       reject(err);
     };
@@ -373,7 +383,7 @@ export function startSummarize(payload: {
   reused_transcript?: boolean;
   in_flight_reused?: boolean;
 }> {
-  const body: Record<string, any> = {
+  const body: Record<string, unknown> = {
     target_lang: payload.target_lang || 'zh',
   };
   if (payload.prompt && payload.prompt.trim()) {
@@ -409,9 +419,9 @@ export function getSummary(
   stage?: string;
   stage_message?: string;
   percent?: number;
-  result?: any;
-  partial_transcript?: any[];
-  timing?: any;
+  result?: SummaryResult | null;
+  partial_transcript?: TranscriptSegment[];
+  timing?: SummaryTiming | null;
   error?: string;
   error_code?: string;
   source_type?: 'upload' | 'url';
@@ -458,18 +468,26 @@ export function startTranslate(summaryTaskId: string, targetLang = 'zh'): Promis
 export function getTranslation(taskId: string): Promise<{
   status: string;
   percent?: number;
-  result?: any[];
+  result?: TranscriptSegment[] | null;
   error?: string;
 }> {
   return request(`/translate/${taskId}`);
+}
+
+interface AskQuestionDonePayload {
+  answer?: string;
+  action?: ChatAction | null;
+  router?: ChatRouterMeta | null;
+  created_at?: string;
+  [key: string]: unknown;
 }
 
 export function askQuestion(
   summaryTaskId: string,
   question: string,
   history: Array<{ role: string; content: string }> = [],
-) {
-  return request('/ask', {
+): Promise<AskQuestionDonePayload> {
+  return request<AskQuestionDonePayload>('/ask', {
     method: 'POST',
     body: JSON.stringify({
       summary_task_id: summaryTaskId,
@@ -486,7 +504,7 @@ export async function askQuestionStream(
   callbacks: {
     onRouter?: (routerMeta: ChatRouterMeta | null, createdAt?: string) => void;
     onDelta?: (delta: string) => void;
-    onDone?: (doneItem: any) => void;
+    onDone?: (doneItem: AskQuestionDonePayload) => void;
   } = {},
 ) {
   const { onRouter, onDelta, onDone } = callbacks;
@@ -503,16 +521,9 @@ export async function askQuestionStream(
 
   if (!res.ok) {
     const isJson = (res.headers.get('content-type') || '').includes('application/json');
-    const data = isJson ? await res.json().catch(() => ({})) : {};
-    const detail = data?.detail;
-    const msg =
-      (typeof detail === 'object' && detail?.message) ||
-      (typeof detail === 'string' ? detail : null) ||
-      `请求失败 (${res.status})`;
-    const err = new Error(msg) as Error & { code?: string; status?: number };
-    err.code = (typeof detail === 'object' && detail?.code) || 'ask_failed';
-    err.status = res.status;
-    throw err;
+    const data: unknown = isJson ? await res.json().catch(() => ({})) : {};
+    const { message, code } = extractApiErrorMessage(data, res.status);
+    throw createApiError(message, code === 'wiki_ask_failed' ? 'ask_failed' : code, res.status);
   }
 
   const reader = res.body?.getReader();
@@ -538,21 +549,24 @@ export async function askQuestionStream(
       if (!line) continue;
       const jsonStr = line.trim().slice(5).trim();
       if (!jsonStr) continue;
-      let evt: any = null;
+      let evt: unknown = null;
       try {
         evt = JSON.parse(jsonStr);
       } catch {
         continue;
       }
-      const evType = evt.event || evt.type;
+      if (!isPlainRecord(evt)) continue;
+      const evType = typeof evt.event === 'string' ? evt.event : typeof evt.type === 'string' ? evt.type : '';
       if (evType === 'router') {
-        onRouter?.(evt.router, evt.created_at);
-      } else if (evType === 'delta' && evt.delta) {
+        const routerMeta = isPlainRecord(evt.router) ? (evt.router as ChatRouterMeta) : null;
+        const createdAt = typeof evt.created_at === 'string' ? evt.created_at : undefined;
+        onRouter?.(routerMeta, createdAt);
+      } else if (evType === 'delta' && typeof evt.delta === 'string' && evt.delta) {
         onDelta?.(evt.delta);
       } else if (evType === 'done') {
-        onDone?.(evt);
+        onDone?.(evt as AskQuestionDonePayload);
       } else if (evType === 'error') {
-        throw new Error(evt.message || '回答失败');
+        throw new Error(typeof evt.message === 'string' && evt.message ? evt.message : '回答失败');
       }
     }
   }
@@ -596,7 +610,7 @@ export function syncQuizState(payload: {
 }
 
 export function fetchMyVideos(params: { q?: string; page?: number; pageSize?: number } = {}): Promise<{
-  items: any[];
+  items: Array<Record<string, unknown>>;
   total: number;
 }> {
   const qs = new URLSearchParams();
@@ -617,12 +631,12 @@ export function claimGuestAnalyses(analysisIds: string[]): Promise<ClaimGuestAna
   });
 }
 
-export function fetchAdminStats(): Promise<any> {
+export function fetchAdminStats(): Promise<Record<string, unknown>> {
   return request('/admin/stats');
 }
 
 export function fetchAdminUsers(params: { q?: string; page?: number; pageSize?: number } = {}): Promise<{
-  items: any[];
+  items: Array<Record<string, unknown>>;
   total: number;
 }> {
   const qs = new URLSearchParams();
@@ -644,7 +658,7 @@ export function createAdminUser(userData: {
   });
 }
 
-export function updateAdminUser(userId: string, userData: Record<string, any>) {
+export function updateAdminUser(userId: string, userData: Record<string, unknown>) {
   return request(`/admin/users/${encodeURIComponent(userId)}`, {
     method: 'PATCH',
     body: JSON.stringify(userData),
@@ -657,7 +671,7 @@ export function fetchAdminVideos(params: {
   page?: number;
   pageSize?: number;
 } = {}): Promise<{
-  items: any[];
+  items: Array<Record<string, unknown>>;
   total: number;
 }> {
   const qs = new URLSearchParams();
@@ -836,11 +850,11 @@ export function fetchCommunityPostSummary(postId: string): Promise<{
   stage?: string;
   percent?: number;
   stage_message?: string | null;
-  result?: any;
+  result?: SummaryResult | null;
   error?: string | null;
   error_code?: string | null;
-  partial_transcript?: any[];
-  timing?: any;
+  partial_transcript?: TranscriptSegment[];
+  timing?: SummaryTiming | null;
   video_id?: string;
   video_title?: string;
   webpage_url?: string;
@@ -1048,6 +1062,28 @@ export function resolveAdminCommentReport(
 
 // ───────── 视频研报 Wiki（须登录） ─────────
 
+function isPlainRecord(val: unknown): val is Record<string, unknown> {
+  return typeof val === 'object' && val !== null;
+}
+
+function extractApiErrorMessage(data: unknown, status: number): { message: string; code: string } {
+  if (isPlainRecord(data)) {
+    const detail = data.detail;
+    if (isPlainRecord(detail)) {
+      const msg = typeof detail.message === 'string' && detail.message ? detail.message : '';
+      const code = typeof detail.code === 'string' && detail.code ? detail.code : 'wiki_ask_failed';
+      if (msg) return { message: msg, code };
+    }
+    if (typeof detail === 'string' && detail.trim()) {
+      return { message: detail.trim(), code: 'wiki_ask_failed' };
+    }
+    if (typeof data.message === 'string' && data.message.trim()) {
+      return { message: data.message.trim(), code: 'wiki_ask_failed' };
+    }
+  }
+  return { message: `请求失败 (${status})`, code: 'wiki_ask_failed' };
+}
+
 export function fetchWikiGraph(): Promise<WikiGraph> {
   return request<WikiGraph>('/wiki/graph');
 }
@@ -1060,12 +1096,133 @@ export function fetchWikiUsage(): Promise<WikiUsage> {
   return request<WikiUsage>('/wiki/usage');
 }
 
-export function ingestWikiPending(): Promise<{ queued: number }> {
-  return request('/wiki/ingest-pending', { method: 'POST' });
+export function fetchWikiJob(): Promise<WikiJobStatus> {
+  return request<WikiJobStatus>('/wiki/job');
+}
+
+export function fetchWikiIngestItems(): Promise<{ items: WikiIngestItem[] }> {
+  return request<{ items: WikiIngestItem[] }>('/wiki/ingest-items');
+}
+
+export function ingestWikiPending(
+  forceAll = false,
+): Promise<{ queued: number; started: boolean; job: WikiJobStatus }> {
+  const qs = forceAll ? '?force_all=true' : '';
+  return request<{ queued: number; started: boolean; job: WikiJobStatus }>(
+    `/wiki/ingest-pending${qs}`,
+    { method: 'POST' },
+  );
+}
+
+export function cancelWikiJob(): Promise<{ ok: boolean; job: WikiJobStatus }> {
+  return request<{ ok: boolean; job: WikiJobStatus }>('/wiki/job/cancel', { method: 'POST' });
+}
+
+export function consolidateWiki(): Promise<{ started: boolean; job: WikiJobStatus }> {
+  return request<{ started: boolean; job: WikiJobStatus }>('/wiki/consolidate', { method: 'POST' });
 }
 
 export function ingestWikiAnalysis(
   analysisId: string,
 ): Promise<{ status: 'done' | 'skipped'; concepts: number }> {
   return request(`/wiki/ingest/${encodeURIComponent(analysisId)}`, { method: 'POST' });
+}
+
+export async function askWikiStream(
+  payload: {
+    slug: string;
+    question: string;
+    history: Array<Pick<WikiChatMessage, 'role' | 'content'>>;
+  },
+  callbacks: {
+    onCitations?: (citations: WikiCitation[]) => void;
+    onDelta?: (delta: string) => void;
+    onDone?: (answer: string) => void;
+    onError?: (err: Error) => void;
+    signal?: AbortSignal;
+  } = {},
+): Promise<void> {
+  const { onCitations, onDelta, onDone, onError, signal } = callbacks;
+  const res = await fetch(`${BASE}/wiki/ask/stream`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+    signal,
+  });
+
+  if (!res.ok) {
+    const isJson = (res.headers.get('content-type') || '').includes('application/json');
+    const data: unknown = isJson ? await res.json().catch(() => ({})) : null;
+    const { message, code } = extractApiErrorMessage(data, res.status);
+    const err = createApiError(message, code, res.status);
+    onError?.(err);
+    throw err;
+  }
+
+  const reader = res.body?.getReader();
+  if (!reader) {
+    onDone?.('');
+    return;
+  }
+
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+
+  const processEventBlock = (block: string) => {
+    const line = block.split(/\r?\n/).find((l) => l.trim().startsWith('data:'));
+    if (!line) return;
+    const jsonStr = line.trim().slice(5).trim();
+    if (!jsonStr) return;
+
+    let parsed: unknown = null;
+    try {
+      parsed = JSON.parse(jsonStr);
+    } catch {
+      return;
+    }
+    if (!isPlainRecord(parsed)) return;
+
+    const evType =
+      typeof parsed.event === 'string'
+        ? parsed.event
+        : typeof parsed.type === 'string'
+          ? parsed.type
+          : '';
+
+    if (evType === 'citations' && Array.isArray(parsed.citations)) {
+      onCitations?.(parsed.citations as WikiCitation[]);
+    } else if (evType === 'delta' && typeof parsed.delta === 'string' && parsed.delta) {
+      onDelta?.(parsed.delta);
+    } else if (evType === 'done') {
+      onDone?.(typeof parsed.answer === 'string' ? parsed.answer : '');
+    } else if (evType === 'error') {
+      const msg =
+        typeof parsed.message === 'string' && parsed.message
+          ? parsed.message
+          : '词条问答失败，请稍后重试';
+      const err = new Error(msg);
+      onError?.(err);
+      throw err;
+    }
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    const parts = buffer.split(/\r?\n\r?\n/);
+    buffer = parts.pop() || '';
+    for (const part of parts) {
+      processEventBlock(part);
+    }
+  }
+
+  buffer += decoder.decode();
+  if (buffer.trim()) {
+    for (const part of buffer.split(/\r?\n\r?\n/)) {
+      if (part.trim()) processEventBlock(part);
+    }
+  }
 }

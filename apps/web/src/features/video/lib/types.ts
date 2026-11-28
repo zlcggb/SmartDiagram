@@ -341,14 +341,24 @@ export interface WikiNode {
   id: string;
   slug: string;
   title: string;
+  definition?: string;
   version: number;
   video_count: number;
   conflict_count: number;
+  updated_at?: string | null;
+}
+
+export interface WikiEdge {
+  source: string;
+  target: string;
+  weight?: number;
+  kind?: 'video' | 'global';
+  reason?: string;
 }
 
 export interface WikiGraph {
   nodes: WikiNode[];
-  edges: { source: string; target: string; weight?: number }[];
+  edges: WikiEdge[];
 }
 
 export interface WikiSource {
@@ -379,9 +389,69 @@ export interface WikiPage {
   related: { slug: string; title: string }[];
 }
 
+export type WikiJobStage =
+  | 'idle'
+  | 'extracting'
+  | 'consolidating'
+  | 'done'
+  | 'cancelled'
+  | 'error';
+
+export interface WikiConsolidationSummary {
+  merged: number;
+  linked: number;
+  conflicts: number;
+}
+
+export interface WikiJobStatus {
+  running: boolean;
+  stage: WikiJobStage;
+  total: number;
+  done: number;
+  failed: number;
+  running_titles: string[];
+  concurrency: number;
+  message: string;
+  consolidation: WikiConsolidationSummary | null;
+}
+
+export interface WikiIngestItem {
+  analysis_id: string;
+  video_id: string;
+  title: string;
+  created_at: string;
+  status: 'pending' | 'running' | 'done' | 'error';
+  concepts_count: number;
+  error: string | null;
+}
+
+export interface WikiCitation {
+  index: number;
+  source_id: string;
+  video_id: string;
+  analysis_id: string;
+  video_title: string;
+  ts_seconds: number;
+  claim: string;
+}
+
+export interface WikiChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+  citations?: WikiCitation[];
+}
+
 export interface WikiUsage {
-  quota: { limit: number; used: number; remaining: number };
+  quota: {
+    limit: number;
+    used: number;
+    remaining: number;
+    unlimited?: boolean;
+  };
   pending: number;
+  total_analyses?: number;
+  is_admin?: boolean;
+  job?: WikiJobStatus | null;
 }
 
 export interface CookieFileMeta {
@@ -396,6 +466,13 @@ export interface CookiePlatformFlags {
   has_xhs_web_session: boolean;
 }
 
+export interface CookiePlatformRuntimeInfo {
+  anonymous_has_buvid?: boolean;
+  effective_has_web_session?: boolean;
+  production_hint?: string;
+  [key: string]: string | number | boolean | null | undefined;
+}
+
 export interface AdminCookieManagementStatus {
   admin_configured: boolean;
   admin: CookieFileMeta;
@@ -408,8 +485,8 @@ export interface AdminCookieManagementStatus {
     platforms?: CookiePlatformFlags;
   };
   runtime?: {
-    bilibili?: Record<string, any>;
-    xiaohongshu?: Record<string, any>;
+    bilibili?: CookiePlatformRuntimeInfo;
+    xiaohongshu?: CookiePlatformRuntimeInfo;
   };
 }
 

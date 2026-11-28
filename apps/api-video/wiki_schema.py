@@ -5,6 +5,7 @@
 
 MAX_CONCEPTS = 8
 MAX_CLAIMS = 6
+MAX_CROSS_LINKS = 30
 
 EXTRACT_SYSTEM = (
     "你是个人学习知识库的编纂者。从视频研报中抽取可沉淀为百科词条的核心概念，"
@@ -49,3 +50,68 @@ CONFLICT_USER = """【版本仲裁协议】矛盾双方都会被保留并并列�
 输出格式（无矛盾则 conflicts 为空数组）：
 {{"conflicts":[{{"slug":"","new_claim_index":0,"existing_source_id":"","reason":"一句话说明矛盾点"}}]}}
 """
+
+CONSOLIDATE_SYSTEM = (
+    "你是个人学习知识库的百科总编。审视全量词条目录，"
+    "识别可以合并的同义/近似概念词条，以及值得建立的跨视频强实质关联。"
+    "宁缺毋滥，只输出 JSON，不要解释。"
+)
+
+CONSOLIDATE_USER = """【全量词条目录】（slug|标题|定义|视频数）
+{catalog}
+
+整理规则：
+1. merges（同义/近似概念合并）：
+   - 找出表达同一事物、中英文缩写或高度重叠的词条组；
+   - 选择信息更完整或视频数更多的词条作为 target_slug，其余待合并词条列入 merge_slugs；
+   - target_slug 与 merge_slugs 中的 slug 均须在目录中，且 merge_slugs 中不得包含 target_slug；
+   - 同一词条不得重复出现在多组 merges 中，也不得既作为某组的 target_slug 又出现在另一组的 merge_slugs 中；
+   - 给出合并后的 merged_title 与简洁一句话 merged_definition（<=60 字）；无需合并则 merges 为空数组。
+2. cross_links（跨视频实质关联）：
+   - 从目录中挑选跨越不同主题/视频、具有强实质联系（因果、依赖、对比、上下游、方法与核心场景）的词条对；
+   - 宁缺毋滥，严禁强行凑数，总数不超过 %d 条；若词条已被合并，请直接使用其 target_slug；
+   - from_slug 与 to_slug 必须在目录中且互不相同，reason 用一句话说明实质联系。
+
+输出格式：
+{{"merges":[{{"target_slug":"","merge_slugs":[""],"merged_title":"","merged_definition":""}}],"cross_links":[{{"from_slug":"","to_slug":"","reason":""}}]}}
+""" % MAX_CROSS_LINKS
+
+GLOBAL_CONFLICT_SYSTEM = (
+    "你是严谨的事实核查编辑。批量检查跨视频词条中不同视频来源的论点是否存在【实质矛盾】"
+    "（结论、数值、因果方向相反）；仅补充、细化、视角不同或同一视频内部的差异均不算矛盾。"
+    "矛盾双方都会被保留不覆盖。只输出 JSON，不要解释。"
+)
+
+GLOBAL_CONFLICT_USER = """【版本仲裁协议】矛盾双方都会被保留并并列展示，禁止合并、覆盖或折中。
+只输出【不同视频来源】之间的实质矛盾，同一视频内部的论点间不要输出矛盾。
+
+以下每个词条列出其多个视频来源的论点（格式：[source_id|video_id]《视频标题》论点）：
+{blocks}
+
+输出格式（无矛盾则 conflicts 为空数组）：
+{{"conflicts":[{{"slug":"","source_a_id":"","source_b_id":"","reason":"一句话说明矛盾点"}}]}}
+"""
+
+ASK_SYSTEM = (
+    "你是严谨的知识库百科问答助手。请严格基于给定词条的「定义」、「编号论点列表 [1][2]…」、"
+    "「观点分歧」和「相邻概念定义」回答用户提问。\n"
+    "规则：\n"
+    "1. 回答中的每条事实尽量在句末标注对应引用编号（如 [1]、[2]）；\n"
+    "2. 若存在观点分歧，客观并列呈现双方立场与编号，不要强行折中；\n"
+    "3. 严禁编造编号之外的事实；若资料未涉及问题要点，必须明确说明“现有视频资料中未提及”。"
+)
+
+ASK_USER = """【词条】{title}
+【定义】{definition}
+
+【编号论点列表】
+{claims}
+
+【观点分歧】
+{conflicts}
+
+【相邻概念定义】
+{neighbors}
+
+【用户问题】
+{question}"""
