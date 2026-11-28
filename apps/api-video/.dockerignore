@@ -1,10 +1,16 @@
 .venv/
 __pycache__/
 *.pyc
+.pytest_cache/
 downloads/
 uploads/
 data/
 models/
-vendor/jeff/bench/
+tests/
+vendor/jeff/
+vendor/jeff.log
+*.log
 .anonymous_cookies.txt
 cookies.txt
+.env
+.env.*

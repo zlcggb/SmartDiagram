@@ -195,6 +195,26 @@ git status --short          # 有未提交修改时 deploy 会拒绝 --update
 ./deploy.sh --update --with-worker
 ```
 
+> **智能增量构建（默认启用）**：带 `--update` 更新时，`deploy.sh` 会根据 `.deploy-last-rev..HEAD` 的改动路径仅重建受影响的服务（`worker` 自动复用 `smartdiagram-api-diagram:latest`，不再单独构建）；无数据库模型或迁移目录改动时自动跳过冗余数据库迁移，并按服务并发上限 `DEPLOY_BUILD_PARALLEL_LIMIT=2` 构建。
+
+常用高级选项（同样适用于 `./host-db.sh deploy ...`）：
+
+```bash
+# 仅构建指定服务（逗号分隔，例如前端与视频后端）
+./deploy.sh --update --with-worker --services web,api-video
+
+# 强制构建全部应用服务（仍复用 BuildKit 缓存）
+./deploy.sh --update --with-worker --all
+
+# 无缓存全量构建（Dockerfile 或底层系统依赖排障时使用）
+./deploy.sh --update --with-worker --rebuild
+
+# 跳过本次全量数据备份（仅推荐纯前端/视频快速微调，跳过耗时的 dump/tar）
+./deploy.sh --update --with-worker --skip-backup
+```
+
+可调环境变量：`DEPLOY_BUILD_PARALLEL_LIMIT`（默认 `2`，`1` 为严格串行）、`DEPLOY_KEEP_BACKUPS`（默认 `5`，备份自动轮转保留最近 N 份）。
+
 若已手动 `git pull`：
 
 ```bash
@@ -258,7 +278,7 @@ location / {
 | 进入主库 | `docker compose exec db psql -U postgres -d smartdiagram` |
 | 进入 PPT 库 | `docker compose exec db psql -U postgres -d ppt_agent` |
 
-备份目录：`backups/<UTC时间>/`（含双库 dump + 用户卷 tar + 校验和）。
+备份目录：`backups/<UTC时间>/`（含双库 dump + 用户卷 tar + 校验和；默认按 `DEPLOY_KEEP_BACKUPS=5` 自动轮转清理更早归档）。
 
 ---
 

@@ -3,18 +3,22 @@
 # 用法: ./deploy.sh [选项]
 #
 # 选项:
-#   --update      拉取代码、备份、迁移并更新服务（推荐）
-#   --backup      仅备份数据库和用户文件
-#   --pull        仅拉取最新代码，不部署
-#   --check-mirror 检查宝塔/Docker 镜像加速是否可用
-#   --rebuild     强制重建所有镜像
-#   --with-worker 同时启动异步 worker
-#   --with-qdrant 同时启动 Qdrant 向量数据库
-#   --down        停止所有服务
-#   --logs        查看实时日志
-#   --status      查看服务状态
-#   --cn          强制启用中国大陆加速
-#   --no-cn       强制禁用中国大陆加速
+#   --update          拉取代码并按变更增量构建部署（推荐）
+#   --backup          仅备份数据库和用户文件
+#   --pull            仅拉取最新代码，不部署
+#   --check-mirror    检查宝塔/Docker 镜像加速是否可用
+#   --services <list> 仅构建指定服务（逗号分隔，如 web,api-video）
+#   --all             强制构建全部应用服务（使用 BuildKit 缓存）
+#   --rebuild         强制无缓存重建全部应用镜像
+#   --skip-backup     跳过本次部署前全量数据备份
+#   --with-worker     同时启动异步 worker
+#   --with-qdrant     同时启动 Qdrant 向量数据库
+#   --down            停止所有服务
+#   --logs            查看实时日志
+#   --status          查看服务状态
+#   --clean           清理超过 7 天的旧构建缓存与悬空镜像
+#   --cn              强制启用中国大陆加速
+#   --no-cn           强制禁用中国大陆加速
 
 set -Eeuo pipefail
 
@@ -27,14 +31,22 @@ YELLOW='\033[1;33m'
 RED='\033[0;31m'
 NC='\033[0m'
 
-ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 cd "$ROOT_DIR"
 
 BACKUP_ROOT="${BACKUP_ROOT:-$ROOT_DIR/backups}"
 LAST_BACKUP_DIR=""
+DEPLOY_LAST_REV_FILE="${DEPLOY_LAST_REV_FILE:-$ROOT_DIR/.deploy-last-rev}"
 DEPLOY_BRANCH="${DEPLOY_BRANCH:-main}"
 DEPLOY_MIN_FREE_GB="${DEPLOY_MIN_FREE_GB:-3}"
-DEPLOY_BUILD_PARALLEL_LIMIT="${DEPLOY_BUILD_PARALLEL_LIMIT:-1}"
+DEPLOY_BUILD_PARALLEL_LIMIT="${DEPLOY_BUILD_PARALLEL_LIMIT:-2}"
+DEPLOY_KEEP_BACKUPS="${DEPLOY_KEEP_BACKUPS:-5}"
+ALL_BUILD_SERVICES=(api-diagram web ppt-node-api ppt-python-api api-video gateway)
+TARGET_BUILD_SERVICES=()
+NEED_DB_MIGRATION=false
+DEPLOY_BUILD_ALL=false
+EXPLICIT_SERVICES=""
+SKIP_BACKUP=false
 PROFILE_ARGS=()
 PAUSED_SERVICES=()
 LEGACY_STORAGE_FILE_COUNT=0
@@ -132,19 +144,35 @@ check_docker_mirror() {
             warn "$panel_hint"
         fi
 
-        # 使用极小的公共镜像做真实 pull，避免等到备份和大镜像构建后才发现网络失败。
-        info "验证 Docker Hub 镜像加速链路..."
-        if ! docker pull hello-world:latest >/dev/null 2>&1; then
-            warn "当前 registry mirror 无法完成 Docker Hub 拉取"
-            if [ -d /www/server/panel ]; then
-                warn "$panel_hint"
+        if [ "$ACTION" = "deploy" ] && [ "$FORCE_REBUILD" != true ] && [ "${#TARGET_BUILD_SERVICES[@]}" -eq 0 ]; then
+            ok "本次无应用镜像需构建，跳过 Docker Hub 拉取探测"
+        else
+            # 使用极小的公共镜像做真实 pull，避免等到备份和大镜像构建后才发现网络失败。
+            info "验证 Docker Hub 镜像加速链路..."
+            if ! docker pull hello-world:latest >/dev/null 2>&1; then
+                warn "当前 registry mirror 无法完成 Docker Hub 拉取"
+                if [ -d /www/server/panel ]; then
+                    warn "$panel_hint"
+                fi
+                error "Docker 镜像加速验证失败，尚未备份、迁移或替换业务容器"
             fi
-            error "Docker 镜像加速验证失败，尚未备份、迁移或替换业务容器"
+            ok "Docker Hub 镜像加速链路可用"
         fi
-        ok "Docker Hub 镜像加速链路可用"
     fi
 
     # GHCR 不使用 Docker Hub registry-mirrors，国内必须显式切换 ghcr.1ms.run。
+    if [ "$ACTION" = "deploy" ] && [ "$FORCE_REBUILD" != true ]; then
+        if ! needs_uv_build_images; then
+            ok "本次构建不涉及 Python/PPT 镜像，跳过 GHCR 基础镜像拉取"
+            return
+        fi
+        if docker image inspect "$UV_IMAGE" >/dev/null 2>&1 && \
+            docker image inspect "$UV_PYTHON_IMAGE" >/dev/null 2>&1; then
+            ok "GHCR 基础构建镜像已在本地就绪（跳过重复拉取）"
+            return
+        fi
+    fi
+
     # 这两个镜像是后续构建的真实依赖；提前拉取可缓存镜像并避免备份后才超时。
     info "验证 GHCR UV 工具镜像..."
     if ! docker pull "$UV_IMAGE"; then
@@ -262,11 +290,20 @@ ensure_deploy_environment() {
 # ── 拉取代码 ──
 pull_code() {
     if [ -d ".git" ]; then
-        local before_revision after_revision
+        local before_revision after_revision baseline_rev
         if ! git diff --quiet || ! git diff --cached --quiet; then
             error "服务器工作区存在未提交修改，已停止更新以免覆盖。请先提交或备份这些修改"
         fi
         before_revision="$(git rev-parse HEAD)"
+        baseline_rev="${SMARTDIAGRAM_PREV_REV:-}"
+        if [ -z "$baseline_rev" ] && [ -f "$DEPLOY_LAST_REV_FILE" ]; then
+            baseline_rev="$(tr -d '[:space:]' < "$DEPLOY_LAST_REV_FILE")"
+        fi
+        if [ -z "$baseline_rev" ]; then
+            baseline_rev="$before_revision"
+        fi
+        export SMARTDIAGRAM_PREV_REV="$baseline_rev"
+
         info "拉取最新代码..."
         git pull --ff-only origin "$DEPLOY_BRANCH" || {
             warn "Git pull 失败，可能有本地修改。请手动处理后重试"
@@ -506,6 +543,35 @@ backup_data() {
     ok "完整备份已生成: $backup_dir"
 }
 
+rotate_old_backups() {
+    local keep="$DEPLOY_KEEP_BACKUPS"
+    case "$keep" in
+        ''|*[!0-9]*) keep=5 ;;
+    esac
+    if [ "$keep" -le 0 ] || [ ! -d "$BACKUP_ROOT" ]; then
+        return
+    fi
+
+    local dirs=()
+    local dir
+    while IFS= read -r dir; do
+        [ -n "$dir" ] && dirs+=("$dir")
+    done < <(find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d -name '20*Z' | LC_ALL=C sort -r)
+
+    if [ "${#dirs[@]}" -le "$keep" ]; then
+        return
+    fi
+
+    local idx deleted=0
+    for ((idx = keep; idx < ${#dirs[@]}; idx++)); do
+        rm -rf "${dirs[$idx]}"
+        deleted=$((deleted + 1))
+    done
+    if [ "$deleted" -gt 0 ]; then
+        info "已自动清理 ${deleted} 份早期备份（保留最近 ${keep} 份）"
+    fi
+}
+
 audit_migrations() {
     local findings
     [ -d prisma/migrations ] || error "PPT 数据库迁移目录不存在"
@@ -571,38 +637,275 @@ verify_deployment() {
     verify_worker_deployment
 }
 
+normalize_service_name() {
+    local raw="$1"
+    local trimmed
+    trimmed="$(printf '%s' "$raw" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+    case "$trimmed" in
+        worker) echo "api-diagram" ;;
+        api-diagram|web|ppt-node-api|ppt-python-api|api-video|gateway) echo "$trimmed" ;;
+        *) return 1 ;;
+    esac
+}
+
+append_target_build_service() {
+    local target="$1"
+    local existing
+    if [ "${#TARGET_BUILD_SERVICES[@]}" -gt 0 ]; then
+        for existing in "${TARGET_BUILD_SERVICES[@]}"; do
+            if [ "$existing" = "$target" ]; then
+                return
+            fi
+        done
+    fi
+    TARGET_BUILD_SERVICES+=("$target")
+}
+
+finalize_target_build_services() {
+    local ordered=()
+    local svc candidate
+    for candidate in "${ALL_BUILD_SERVICES[@]}"; do
+        if [ "${#TARGET_BUILD_SERVICES[@]}" -gt 0 ]; then
+            for svc in "${TARGET_BUILD_SERVICES[@]}"; do
+                if [ "$svc" = "$candidate" ]; then
+                    ordered+=("$candidate")
+                    break
+                fi
+            done
+        fi
+    done
+    if [ "${#ordered[@]}" -gt 0 ]; then
+        TARGET_BUILD_SERVICES=("${ordered[@]}")
+    else
+        TARGET_BUILD_SERVICES=()
+    fi
+}
+
+service_image_name() {
+    local svc="$1"
+    if [ "$svc" = "api-diagram" ] || [ "$svc" = "worker" ]; then
+        echo "smartdiagram-api-diagram:latest"
+        return
+    fi
+    local proj="${COMPOSE_PROJECT_NAME:-$(dotenv_value COMPOSE_PROJECT_NAME)}"
+    if [ -z "$proj" ]; then
+        proj="$(basename "$ROOT_DIR" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_-]//g')"
+    fi
+    echo "${proj}-${svc}:latest"
+}
+
+service_image_exists() {
+    local img
+    img="$(service_image_name "$1")"
+    docker image inspect "$img" >/dev/null 2>&1
+}
+
+needs_uv_build_images() {
+    local svc
+    if [ "${#TARGET_BUILD_SERVICES[@]}" -eq 0 ]; then
+        return 1
+    fi
+    for svc in "${TARGET_BUILD_SERVICES[@]}"; do
+        case "$svc" in
+            api-diagram|ppt-node-api|ppt-python-api|api-video)
+                return 0
+                ;;
+        esac
+    done
+    return 1
+}
+
+apply_changed_path_rules() {
+    local path
+    while IFS= read -r path; do
+        [ -z "$path" ] && continue
+        case "$path" in
+            apps/api-diagram/*)
+                append_target_build_service api-diagram
+                case "$path" in
+                    apps/api-diagram/scripts/*|apps/api-diagram/app/models/*|apps/api-diagram/app/db/*|apps/api-diagram/alembic/*|apps/api-diagram/pyproject.toml)
+                        NEED_DB_MIGRATION=true
+                        ;;
+                esac
+                ;;
+            apps/web/*)
+                append_target_build_service web
+                ;;
+            packages/slide-ir/*|packages/shared/*|packages/ppt-renderer/*)
+                append_target_build_service web
+                append_target_build_service ppt-node-api
+                ;;
+            packages/*|apps/service-ppt-renderer/*)
+                append_target_build_service ppt-node-api
+                ;;
+            apps/api-ppt/*)
+                append_target_build_service ppt-python-api
+                ;;
+            prisma/*)
+                append_target_build_service ppt-node-api
+                NEED_DB_MIGRATION=true
+                ;;
+            package.json|pnpm-lock.yaml|pnpm-workspace.yaml|tsconfig.base.json)
+                append_target_build_service web
+                append_target_build_service ppt-node-api
+                ;;
+            Dockerfile)
+                append_target_build_service ppt-node-api
+                append_target_build_service ppt-python-api
+                ;;
+            .dockerignore)
+                append_target_build_service web
+                append_target_build_service ppt-node-api
+                append_target_build_service ppt-python-api
+                ;;
+            apps/api-video/*)
+                append_target_build_service api-video
+                ;;
+            gateway/*)
+                append_target_build_service gateway
+                ;;
+        esac
+    done
+}
+
+resolve_deploy_prev_rev() {
+    local candidate="${SMARTDIAGRAM_PREV_REV:-}"
+    if [ -z "$candidate" ] && [ -f "$DEPLOY_LAST_REV_FILE" ]; then
+        candidate="$(tr -d '[:space:]' < "$DEPLOY_LAST_REV_FILE")"
+    fi
+    if [ -n "$candidate" ] && [ -d "$ROOT_DIR/.git" ] && \
+        git cat-file -e "${candidate}^{commit}" 2>/dev/null; then
+        echo "$candidate"
+    fi
+}
+
+detect_target_build_services() {
+    TARGET_BUILD_SERVICES=()
+    NEED_DB_MIGRATION=false
+
+    local prev_rev="" changed_files="" head_rev=""
+    if [ -d "$ROOT_DIR/.git" ]; then
+        head_rev="$(git rev-parse HEAD)"
+        prev_rev="$(resolve_deploy_prev_rev || true)"
+        if [ -n "$prev_rev" ]; then
+            changed_files="$(git diff --name-only "$prev_rev" HEAD || true)"
+        fi
+    fi
+
+    # 若指定了 --services，只精确构建用户选择的服务，但迁移开关仍受 git diff 保护
+    if [ -n "$EXPLICIT_SERVICES" ]; then
+        if [ -n "$prev_rev" ] && [ -n "$changed_files" ]; then
+            apply_changed_path_rules <<< "$changed_files"
+            TARGET_BUILD_SERVICES=()
+        elif [ -z "$prev_rev" ]; then
+            NEED_DB_MIGRATION=true
+        fi
+
+        if [ "$EXPLICIT_SERVICES" = "none" ]; then
+            info "已按 --services none 跳过应用镜像构建"
+            return
+        fi
+
+        local requested item svc
+        IFS=',' read -r -a requested <<< "$EXPLICIT_SERVICES"
+        for item in "${requested[@]}"; do
+            [ -z "$(printf '%s' "$item" | tr -d '[:space:]')" ] && continue
+            if ! svc="$(normalize_service_name "$item")"; then
+                error "未知服务名: $item（可选: ${ALL_BUILD_SERVICES[*]} worker none）"
+            fi
+            append_target_build_service "$svc"
+        done
+        finalize_target_build_services
+        info "按 --services 指定构建镜像: ${TARGET_BUILD_SERVICES[*]:-(无)}"
+        return
+    fi
+
+    if [ "$FORCE_REBUILD" = true ] || [ "$DEPLOY_BUILD_ALL" = true ]; then
+        TARGET_BUILD_SERVICES=("${ALL_BUILD_SERVICES[@]}")
+        NEED_DB_MIGRATION=true
+        info "全量构建全部应用服务: ${TARGET_BUILD_SERVICES[*]}"
+        return
+    fi
+
+    if [ -z "$prev_rev" ]; then
+        TARGET_BUILD_SERVICES=("${ALL_BUILD_SERVICES[@]}")
+        NEED_DB_MIGRATION=true
+        info "未找到历史部署基准（首次运行或非 Git 环境），执行全量构建与迁移校验"
+        return
+    fi
+
+    if [ -n "$changed_files" ]; then
+        apply_changed_path_rules <<< "$changed_files"
+    fi
+
+    local svc
+    for svc in "${ALL_BUILD_SERVICES[@]}"; do
+        if ! service_image_exists "$svc"; then
+            warn "本地缺少镜像 $(service_image_name "$svc")，已自动加入构建: $svc"
+            append_target_build_service "$svc"
+        fi
+    done
+    finalize_target_build_services
+
+    local short_prev short_head
+    short_prev="$(git rev-parse --short "$prev_rev")"
+    short_head="$(git rev-parse --short "$head_rev")"
+    if [ "${#TARGET_BUILD_SERVICES[@]}" -eq 0 ]; then
+        ok "增量检测 (${short_prev}..${short_head}): 无应用镜像需要重建"
+    else
+        info "增量检测 (${short_prev}..${short_head}): 待构建服务 -> ${TARGET_BUILD_SERVICES[*]}"
+    fi
+}
+
 prefetch_runtime_images() {
+    # 显式仅拉取非构建型基础设施镜像，避免 worker 复用 api-diagram 镜像时误向远端拉取。
+    local infra_services=(db ppt-db-init ppt-storage-init redis drawio)
+    if [ "$WITH_QDRANT" = true ]; then
+        infra_services+=(qdrant)
+    fi
     info "预拉取数据库、Redis、Drawio 等非构建镜像..."
-    compose pull --ignore-buildable --policy missing
+    compose pull --policy missing "${infra_services[@]}"
 }
 
 build_application_images() {
+    if [ "${#TARGET_BUILD_SERVICES[@]}" -eq 0 ]; then
+        ok "跳过应用镜像构建（所有命中服务镜像均无需重建）"
+        return
+    fi
+
     local build_args=()
-    local services=(api-diagram web ppt-node-api ppt-python-api api-video gateway)
     local service
 
     if [ "$FORCE_REBUILD" = true ]; then
         build_args+=(--no-cache)
     fi
 
+    if [ "${#TARGET_BUILD_SERVICES[@]}" -eq 1 ]; then
+        info "构建单个镜像: ${TARGET_BUILD_SERVICES[0]}"
+        compose build "${build_args[@]}" "${TARGET_BUILD_SERVICES[0]}"
+        return
+    fi
+
     if [ "$DEPLOY_BUILD_PARALLEL_LIMIT" -eq 1 ]; then
-        if [ "$WITH_WORKER" = true ]; then
-            services+=(worker)
-        fi
         info "按服务严格串行构建，降低峰值磁盘、内存和网络压力"
-        for service in "${services[@]}"; do
+        for service in "${TARGET_BUILD_SERVICES[@]}"; do
             info "构建镜像: $service"
             compose build "${build_args[@]}" "$service"
         done
         return
     fi
 
-    info "批量构建镜像，Compose 最大并发: $DEPLOY_BUILD_PARALLEL_LIMIT"
-    compose build "${build_args[@]}"
+    info "增量并发构建镜像（并发上限 ${DEPLOY_BUILD_PARALLEL_LIMIT}）: ${TARGET_BUILD_SERVICES[*]}"
+    COMPOSE_PARALLEL_LIMIT="$DEPLOY_BUILD_PARALLEL_LIMIT" \
+        compose build "${build_args[@]}" "${TARGET_BUILD_SERVICES[@]}"
 }
 
 # ── 部署 ──
 deploy() {
+    local deploy_started_at step_started_at
+    local build_sec=0 backup_sec=0 migrate_sec=0 up_sec=0 verify_sec=0 total_sec=0
+    deploy_started_at="$(date +%s)"
+
     check_docker
     prepare_profiles
     prune_unused_images_when_disk_is_high
@@ -616,8 +919,9 @@ deploy() {
     check_env
     detect_cn
     configure_build_image_sources
+    detect_target_build_services
 
-    # 宝塔/宿主机负责配置 daemon；这里只读验证真实 pull 能否成功。
+    # 宝塔/宿主机负责配置 daemon；仅在需要拉取/构建时验证镜像链路。
     check_docker_mirror
 
     # 导出 CN_MIRROR 供 docker-compose.yml 的 build args 读取
@@ -632,32 +936,64 @@ deploy() {
     esac
     export COMPOSE_PARALLEL_LIMIT="$DEPLOY_BUILD_PARALLEL_LIMIT"
 
-    # 构建属于只读发布预检。先完成全部镜像构建，避免编译失败时反复生成完整备份。
+    # 构建属于只读发布预检。先完成增量镜像构建，避免编译失败时反复生成完整备份。
+    step_started_at="$(date +%s)"
     build_application_images
+    build_sec=$(( $(date +%s) - step_started_at ))
 
-    # 只有发布产物全部构建成功后才备份；迁移和容器切换仍严格依赖备份成功。
-    backup_data
+    # 备份决策：--skip-backup 显式跳过；零代码且零迁移变更时免除冗余备份；其余均自动备份并轮转保留最近 N 份。
+    step_started_at="$(date +%s)"
+    if [ "$SKIP_BACKUP" = true ]; then
+        warn "已按 --skip-backup 跳过部署前数据备份"
+    elif [ "$NEED_DB_MIGRATION" != true ] && [ "${#TARGET_BUILD_SERVICES[@]}" -eq 0 ]; then
+        info "未检测到镜像或数据库变更，跳过冗余全量备份"
+    else
+        backup_data
+        rotate_old_backups
+    fi
+    backup_sec=$(( $(date +%s) - step_started_at ))
 
-    # 构建期间保持服务在线；迁移与容器切换期间短暂停写。
-    pause_writers
-    migrate_databases
-    # Compose 无法直接重建 paused 容器；迁移完成后先恢复，再执行容器切换。
-    resume_writers
-    ensure_no_paused_services
+    # 只有存在数据库或迁移脚本变更时才停写并执行迁移。
+    step_started_at="$(date +%s)"
+    if [ "$NEED_DB_MIGRATION" = true ]; then
+        if [ "$SKIP_BACKUP" = true ]; then
+            prepare_databases
+        fi
+        # 构建期间保持服务在线；迁移与容器切换期间短暂停写。
+        pause_writers
+        migrate_databases
+        # Compose 无法直接重建 paused 容器；迁移完成后先恢复，再执行容器切换。
+        resume_writers
+        ensure_no_paused_services
+    else
+        info "未检测到数据库或迁移脚本变更，跳过 pause_writers 与增量迁移"
+    fi
+    migrate_sec=$(( $(date +%s) - step_started_at ))
 
+    step_started_at="$(date +%s)"
     info "更新并启动所有服务（保留现有命名卷）..."
     compose up -d --remove-orphans
 
-    # Nginx 在启动时解析 Compose 服务名；业务容器重建后必须刷新上游地址。
-    compose up -d --no-deps --force-recreate gateway
+    # 仅在有业务镜像重建后刷新 gateway 上游 DNS 缓存，无构建不变更容器时避免多余中断。
+    if [ "${#TARGET_BUILD_SERVICES[@]}" -gt 0 ]; then
+        compose up -d --no-deps --force-recreate gateway
+    fi
+    up_sec=$(( $(date +%s) - step_started_at ))
 
+    step_started_at="$(date +%s)"
     verify_deployment
+    verify_sec=$(( $(date +%s) - step_started_at ))
+
+    if [ -d "$ROOT_DIR/.git" ]; then
+        git rev-parse HEAD > "$DEPLOY_LAST_REV_FILE"
+    fi
 
     # 构建可能再次推高磁盘使用率；收尾时仍只清理当前 Compose 项目。
     prune_unused_images_when_disk_is_high
+    total_sec=$(( $(date +%s) - deploy_started_at ))
 
     echo ""
-    ok "部署完成！"
+    ok "部署完成（总计 ${total_sec}s：构建 ${build_sec}s · 备份 ${backup_sec}s · 迁移 ${migrate_sec}s · 启停 ${up_sec}s · 验证 ${verify_sec}s）"
     echo ""
     echo -e "${CYAN}服务地址:${NC}"
     echo -e "  🌐 统一入口: http://$(hostname -I 2>/dev/null | awk '{print $1}' || echo 'localhost'):${GATEWAY_PORT:-9237}"
@@ -673,15 +1009,19 @@ deploy() {
     fi
     echo ""
     echo -e "${CYAN}常用命令:${NC}"
-    echo "  ./deploy.sh --update     拉取、备份、迁移并更新"
-    echo "  ./deploy.sh --backup     仅备份数据库和用户文件"
-    echo "  ./deploy.sh --logs       查看实时日志"
-    echo "  ./deploy.sh --status     查看服务状态"
-    echo "  ./deploy.sh --down       停止所有服务"
-    echo "  ./deploy.sh --rebuild    强制重建并部署"
-    echo "  ./deploy.sh --clean      深度清理 Docker 磁盘空间"
+    echo "  ./deploy.sh --update --with-worker                 按 git diff 增量构建并更新（推荐）"
+    echo "  ./deploy.sh --update --with-worker --services web  仅构建并更新指定服务"
+    echo "  ./deploy.sh --update --with-worker --all           强制构建全部应用服务"
+    echo "  ./deploy.sh --backup                               仅备份数据库和用户文件"
+    echo "  ./deploy.sh --logs                                 查看实时日志"
+    echo "  ./deploy.sh --status                               查看服务状态"
+    echo "  ./deploy.sh --down                                 停止所有服务"
+    echo "  ./deploy.sh --rebuild                              强制无缓存重建并部署"
+    echo "  ./deploy.sh --clean                                清理超过 7 天的构建缓存与悬空镜像"
     echo ""
-    echo -e "${CYAN}本次备份:${NC} $LAST_BACKUP_DIR"
+    if [ -n "$LAST_BACKUP_DIR" ]; then
+        echo -e "${CYAN}本次备份:${NC} $LAST_BACKUP_DIR"
+    fi
 }
 
 # ── 停止 ──
@@ -741,8 +1081,8 @@ deep_clean() {
     info "清理悬空镜像 (dangling images)..."
     docker image prune -f
 
-    info "清理超过 24 小时的构建缓存..."
-    docker builder prune -f --filter "until=24h"
+    info "清理超过 7 天（168 小时）的冷构建缓存（保留近期热缓存）..."
+    docker builder prune -f --filter "until=168h"
 
     info "清理已停止的容器..."
     docker container prune -f
@@ -761,76 +1101,128 @@ WITH_WORKER=false
 WITH_QDRANT=false
 FORCE_REBUILD=false
 UPDATE_CODE=false
+DEPLOY_BUILD_ALL=false
+SKIP_BACKUP=false
+EXPLICIT_SERVICES=""
 ACTION="deploy"
 
-for arg in "$@"; do
-    case $arg in
+if [ "${SMARTDIAGRAM_DEPLOY_SOURCE_ONLY:-0}" = "1" ]; then
+    return 0 2>/dev/null || exit 0
+fi
+
+print_usage() {
+    echo "用法: ./deploy.sh [选项]"
+    echo ""
+    echo "选项:"
+    echo "  --update           拉取最新代码，按 git diff 增量构建并更新服务（推荐）"
+    echo "  --backup           仅备份数据库和用户文件，不更新服务"
+    echo "  --pull             仅拉取最新代码，不部署"
+    echo "  --check-mirror     检查宝塔/Docker 镜像加速是否能够真实拉取"
+    echo "  --services <list>  仅构建指定服务（逗号分隔，如 web,api-video 或 none）"
+    echo "  --all              强制构建全部应用服务（使用 BuildKit 缓存）"
+    echo "  --rebuild          强制无缓存重建全部应用镜像"
+    echo "  --skip-backup      跳过本次部署前全量数据备份（仅推荐前端/视频高频微调）"
+    echo "  --with-worker      同时启动异步 worker（复用 smartdiagram-api-diagram 镜像）"
+    echo "  --with-qdrant      同时启动 Qdrant"
+    echo "  --cn               强制启用中国大陆加速"
+    echo "  --no-cn            强制禁用中国大陆加速"
+    echo "  --down             停止所有服务"
+    echo "  --logs             查看实时日志"
+    echo "  --status           查看服务状态"
+    echo "  --clean            深度清理 Docker 磁盘空间（保留 7 天内构建缓存）"
+    echo ""
+    echo "环境变量:"
+    echo "  DEPLOY_BUILD_PARALLEL_LIMIT=2   构建并发上限（默认 2，设 1 为严格串行）"
+    echo "  DEPLOY_KEEP_BACKUPS=5           自动保留最近 N 份部署备份（默认 5，0 不清理）"
+    echo ""
+    echo "数据安全保证:"
+    echo "  - 发生镜像或迁移更新前默认自动备份（--skip-backup 显式除外）"
+    echo "  - 迁移发现 DROP/TRUNCATE/DELETE FROM 时立即中止"
+    echo "  - 所有 down/clean 操作都不会删除 Docker 命名卷"
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
         --pull)
             pull_code
             exit 0
             ;;
         --update)
             UPDATE_CODE=true
+            shift
             ;;
         --backup)
             ACTION="backup"
+            shift
             ;;
         --check-mirror)
             ACTION="check_mirror"
+            shift
+            ;;
+        --services)
+            if [ $# -lt 2 ] || [ -z "${2:-}" ]; then
+                error "--services 需要指定服务列表（例如 --services web,api-video）"
+            fi
+            EXPLICIT_SERVICES="$2"
+            shift 2
+            ;;
+        --services=*)
+            EXPLICIT_SERVICES="${1#*=}"
+            if [ -z "$EXPLICIT_SERVICES" ]; then
+                error "--services= 不能为空（例如 --services=web,api-video）"
+            fi
+            shift
+            ;;
+        --all)
+            DEPLOY_BUILD_ALL=true
+            shift
+            ;;
+        --skip-backup)
+            SKIP_BACKUP=true
+            shift
             ;;
         --rebuild)
             FORCE_REBUILD=true
+            shift
             ;;
         --with-worker)
             WITH_WORKER=true
+            shift
             ;;
         --with-qdrant)
             WITH_QDRANT=true
+            shift
             ;;
         --cn)
             CN_MIRROR="true"
+            shift
             ;;
         --no-cn)
             CN_MIRROR="false"
+            shift
             ;;
         --down)
             ACTION="stop"
+            shift
             ;;
         --logs)
             ACTION="logs"
+            shift
             ;;
         --status)
             ACTION="status"
+            shift
             ;;
         --clean)
             ACTION="clean"
+            shift
             ;;
         --help|-h)
-            echo "用法: ./deploy.sh [选项]"
-            echo ""
-            echo "选项:"
-            echo "  --update       拉取最新代码、完整备份、增量迁移并更新服务（推荐）"
-            echo "  --backup       仅备份数据库和用户文件，不更新服务"
-            echo "  --pull         仅拉取最新代码，不部署"
-            echo "  --check-mirror 检查宝塔/Docker 镜像加速是否能够真实拉取"
-            echo "  --rebuild      强制重建所有镜像"
-            echo "  --with-worker  同时启动异步 worker"
-            echo "  --with-qdrant  同时启动 Qdrant"
-            echo "  --cn           强制启用中国大陆加速"
-            echo "  --no-cn        强制禁用中国大陆加速"
-            echo "  --down         停止所有服务"
-            echo "  --logs         查看实时日志"
-            echo "  --status       查看服务状态"
-            echo "  --clean        深度清理 Docker 磁盘空间"
-            echo ""
-            echo "数据安全保证:"
-            echo "  - 更新前自动备份 smartdiagram、ppt_agent 和所有用户文件卷"
-            echo "  - 迁移发现 DROP/TRUNCATE/DELETE FROM 时立即中止"
-            echo "  - 所有 down/clean 操作都不会删除 Docker 命名卷"
+            print_usage
             exit 0
             ;;
         *)
-            error "未知参数: $arg"
+            error "未知参数: $1"
             ;;
     esac
 done

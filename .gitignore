@@ -113,3 +113,6 @@ qdrantdata/
 
 # local env migration leftovers
 **/.env.migrated-backup
+
+# deploy script incremental revision watermark
+.deploy-last-rev

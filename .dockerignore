@@ -1,0 +1,41 @@
+# 版本控制、文档与本地运维产物（避免数百 MB 的 backups/ 和 .git/ 拖慢或污染构建上下文）
+.git/
+.github/
+.trellis/
+.codegraph/
+.gemini/
+.cursor/
+.vscode/
+.idea/
+/backups/
+/docs/
+/data/
+/storage/
+
+# 与根 context（web / ppt-node-api / ppt-python-api）无关的独立服务与媒体脚本
+/apps/api-diagram/
+/apps/api-video/
+/gateway/
+/scripts/promo*
+/scripts/video*
+
+# 敏感配置、构建状态与日志
+.env
+.env.*
+!.env.example
+.deploy-last-rev
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# 依赖与构建输出（均在容器内生成）
+**/node_modules/
+**/.venv/
+**/__pycache__/
+**/*.pyc
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+**/dist/
+**/.next/
+**/coverage/

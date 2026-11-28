@@ -40,12 +40,12 @@ RUN --mount=type=cache,id=pnpm-store-web,target=/pnpm/store \
 COPY packages/slide-ir ./packages/slide-ir
 COPY packages/shared ./packages/shared
 COPY packages/ppt-renderer ./packages/ppt-renderer
-COPY apps/web ./apps/web
-
 RUN pnpm --filter @ppt-agent/slide-ir build \
     && pnpm --filter @ppt-agent/shared build \
-    && pnpm --filter @ppt-agent/ppt-renderer build \
-    && pnpm --filter @smartdiagram/web build
+    && pnpm --filter @ppt-agent/ppt-renderer build
+
+COPY apps/web ./apps/web
+RUN pnpm --filter @smartdiagram/web build
 
 FROM ${NGINX_IMAGE} AS runtime
 

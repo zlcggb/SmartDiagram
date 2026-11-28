@@ -403,7 +403,7 @@ PPT 导演视频的矩形聚焦由 `SlideNarration.focusPlanJson` 与 `alignment
 | 改生产路由 | `gateway/nginx.conf` |
 | 改本地 proxy | `apps/web/vite.config.ts` |
 | 改启动/端口 | `dev.sh`、`scripts/dev-common.sh`、`docker-compose.yml` |
-| 改部署流程 | `deploy.sh`、`docs/DEPLOYMENT.md` |
+| 改部署流程 / 镜像与忽略规则 | `deploy.sh`、`host-db.sh`、`.dockerignore`、各 `Dockerfile`、`docs/DEPLOYMENT.md` |
 | 加 npm 脚本 | 根 `package.json` |
 
 ---
@@ -417,7 +417,8 @@ PPT 导演视频的矩形聚焦由 `SlideNarration.focusPlanJson` 与 `alignment
 | 仅图表 API | `npm run dev:backend` |
 | DB 迁移 | `npm run db:prepare` |
 | 检查 Kimi 设计知识 | `npm run design:knowledge -- --list` |
-| 生产首次/更新 | `./deploy.sh --with-worker` / `./deploy.sh --update --with-worker` |
+| 生产首次/增量更新 | `./deploy.sh --with-worker` / `./deploy.sh --update --with-worker`（宿主机库用 `./host-db.sh deploy ...`） |
+| 指定服务 / 全量构建 / 跳过备份 | `./deploy.sh --update --with-worker --services web,api-video` / `--all` / `--skip-backup` |
 | env 检查 | `npm run env:validate` |
 
 人类向细节见 [README.md](./README.md)、[docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md)。

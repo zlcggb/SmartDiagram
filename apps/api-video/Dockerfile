@@ -13,15 +13,24 @@ ARG CN_MIRROR=false
 
 WORKDIR /app
 
-RUN apt-get update \
-    && apt-get install --no-install-recommends -y ffmpeg \
-    && rm -rf /var/lib/apt/lists/*
+RUN if [ "$CN_MIRROR" = "true" ]; then \
+        sed -i 's/deb.debian.org/mirrors.aliyun.com/g' /etc/apt/sources.list.d/debian.sources 2>/dev/null || \
+        sed -i 's/deb.debian.org/mirrors.aliyun.com/g' /etc/apt/sources.list 2>/dev/null || true; \
+    fi \
+    && rm -f /etc/apt/apt.conf.d/docker-clean \
+    && echo 'Binary::apt::APT::Keep-Downloaded-Packages "true";' > /etc/apt/apt.conf.d/keep-cache
+
+RUN --mount=type=cache,id=apt-cache-bookworm,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,id=apt-lib-bookworm,target=/var/lib/apt,sharing=locked \
+    apt-get update \
+    && apt-get install --no-install-recommends -y ffmpeg
 
 COPY pyproject.toml requirements.txt ./
-RUN if [ "$CN_MIRROR" = "true" ]; then \
-        UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple uv pip install --system --no-cache -r requirements.txt; \
+RUN --mount=type=cache,id=uv-cache-video,target=/root/.cache/uv \
+    if [ "$CN_MIRROR" = "true" ]; then \
+        UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple uv pip install --system -r requirements.txt; \
     else \
-        uv pip install --system --no-cache -r requirements.txt; \
+        uv pip install --system -r requirements.txt; \
     fi
 
 COPY . .

@@ -74,6 +74,7 @@ services:
       - qdrantdata:/qdrant/storage
 
   api-diagram:
+    image: smartdiagram-api-diagram:latest
     build:
       context: ./apps/api-diagram
       dockerfile: Dockerfile
@@ -106,13 +107,9 @@ services:
     ports:
       - "9236:8000"
 
+  # 与 api-diagram 复用同一份应用镜像，避免重复构建和双倍磁盘占用。
   worker:
-    build:
-      context: ./apps/api-diagram
-      dockerfile: Dockerfile
-      args:
-        CN_MIRROR: ${CN_MIRROR:-false}
-        UV_PYTHON_IMAGE: ${UV_PYTHON_IMAGE:-ghcr.io/astral-sh/uv:python3.13-bookworm-slim}
+    image: smartdiagram-api-diagram:latest
     container_name: smartdiagram-worker
     restart: always
     profiles:
@@ -347,8 +344,7 @@ services:
       context: ./gateway
       dockerfile: Dockerfile
       args:
-        CN_MIRROR: ${CN_MIRROR:-false}
-        UV_PYTHON_IMAGE: ${UV_PYTHON_IMAGE:-ghcr.io/astral-sh/uv:python3.13-bookworm-slim}
+        NGINX_IMAGE: ${NGINX_IMAGE:-nginx:stable-alpine}
     container_name: smartdiagram-gateway
     restart: always
     depends_on:
