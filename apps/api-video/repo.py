@@ -276,6 +276,83 @@ def finish_analysis(
             logger.warning("触发 Wiki 自动编译失败: %s", e)
 
 
+def claim_guest_analysis_for_user(analysis_id: str, user_id: str) -> None:
+    """登录用户领取游客总结（analyses.user_id 为空时写入当前用户，便于发布社区）。"""
+    with db_cursor() as cur:
+        cur.execute(
+            "SELECT id, user_id, video_id FROM analyses WHERE id = %s",
+            (str(analysis_id),),
+        )
+        row = cur.fetchone()
+        if not row:
+            raise ValueError("not_found")
+        owner = row.get("user_id")
+        if owner is None:
+            cur.execute(
+                "UPDATE analyses SET user_id = %s::uuid WHERE id = %s AND user_id IS NULL",
+                (str(user_id), str(analysis_id)),
+            )
+            cur.execute(
+                "UPDATE videos SET user_id = %s::uuid WHERE id = %s AND user_id IS NULL",
+                (str(user_id), str(row["video_id"])),
+            )
+        elif str(owner) != str(user_id):
+            raise ValueError("forbidden")
+
+
+def claim_guest_analyses_batch(analysis_ids: list[str], user_id: str) -> dict:
+    """批量认领无主游客分析记录及关联视频；已归属或不存在的记录安全跳过。"""
+    unique_ids: list[str] = []
+    seen: set[str] = set()
+    for raw in analysis_ids or []:
+        aid = str(raw).strip() if raw is not None else ""
+        if not aid or aid in seen:
+            continue
+        seen.add(aid)
+        unique_ids.append(aid)
+        if len(unique_ids) >= 50:
+            break
+
+    claimed_ids: list[str] = []
+    skipped_ids: list[str] = []
+    if not unique_ids:
+        return {
+            "ok": True,
+            "claimed_ids": claimed_ids,
+            "claimed_count": 0,
+            "skipped_ids": skipped_ids,
+        }
+
+    uid = str(user_id)
+    with db_cursor() as cur:
+        for aid in unique_ids:
+            cur.execute(
+                "SELECT id, user_id, video_id FROM analyses WHERE id = %s",
+                (aid,),
+            )
+            row = cur.fetchone()
+            if not row or row.get("user_id") is not None:
+                skipped_ids.append(aid)
+                continue
+            cur.execute(
+                "UPDATE analyses SET user_id = %s::uuid WHERE id = %s AND user_id IS NULL",
+                (uid, aid),
+            )
+            if row.get("video_id") is not None:
+                cur.execute(
+                    "UPDATE videos SET user_id = %s::uuid WHERE id = %s AND user_id IS NULL",
+                    (uid, str(row["video_id"])),
+                )
+            claimed_ids.append(aid)
+
+    return {
+        "ok": True,
+        "claimed_ids": claimed_ids,
+        "claimed_count": len(claimed_ids),
+        "skipped_ids": skipped_ids,
+    }
+
+
 def resolve_analysis_id_by_prefix(hex_prefix: str) -> str | None:
     """根据 8 位 hex 前缀查找完整 analysis_id（供 10 位极简短链 ?s= 解码定位）。"""
     clean = (hex_prefix or "").replace("-", "").strip().lower()

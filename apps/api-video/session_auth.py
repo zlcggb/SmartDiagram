@@ -23,8 +23,8 @@ def _extract_bearer(authorization: str | None) -> str | None:
     return low or None
 
 
-def optional_user(authorization: str | None = Header(None)) -> dict | None:
-    """提取当前登录用户；若为访客 Token、未携带 Token 或 Token 无效时返回 None。"""
+def resolve_user_from_bearer(authorization: str | None) -> dict | None:
+    """从 Authorization 头解析当前登录用户；访客 Token、未携带或无效时返回 None。"""
     if not is_auth_configured():
         return None
     token = _extract_bearer(authorization)
@@ -46,8 +46,13 @@ def optional_user(authorization: str | None = Header(None)) -> dict | None:
         if not user or user.get("status") == "disabled":
             return None
         return user
-    except AuthError:
+    except (AuthError, AccountDisabledError):
         return None
+
+
+def optional_user(authorization: str | None = Header(None)) -> dict | None:
+    """提取当前登录用户；若为访客 Token、未携带 Token 或 Token 无效时返回 None。"""
+    return resolve_user_from_bearer(authorization)
 
 
 def require_user(authorization: str | None = Header(None)) -> dict:

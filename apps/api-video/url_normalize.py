@@ -19,6 +19,8 @@ _DOMESTIC_HOST_SUFFIXES = (
     "qq.com",
     "weibo.com",
     "xiaohongshu.com",
+    "xhslink.com",
+    "xhslink.cn",
     "kuaishou.com",
 )
 
@@ -66,6 +68,11 @@ _WEIBO_IN_TEXT = re.compile(
 
 _TCN_IN_TEXT = re.compile(
     r"https?://(?:www\.)?t\.cn/[^\s<>\"']+",
+    re.IGNORECASE,
+)
+
+_BILI_IN_TEXT = re.compile(
+    r"https?://(?:www\.)?(?:bilibili\.com|b23\.tv)/[^\s<>\"']+",
     re.IGNORECASE,
 )
 
@@ -117,7 +124,11 @@ def _matches_suffix(host: str, suffixes: tuple[str, ...]) -> bool:
 def is_xhs_url(url: str) -> bool:
     h = _host(url)
     return bool(h) and (
-        "xiaohongshu.com" in h or h == "xhslink.com" or "rednote.com" in h
+        "xiaohongshu.com" in h
+        or h in ("xhslink.com", "xhslink.cn")
+        or h.endswith(".xhslink.com")
+        or h.endswith(".xhslink.cn")
+        or "rednote.com" in h
     )
 
 
@@ -187,7 +198,15 @@ def extract_url_from_text(text: str) -> str | None:
     """从分享口令或混合文本中提取第一个视频 HTTP 链接（优先抖音/TikTok）。"""
     if not text:
         return None
-    for pat in (_DOUYIN_IN_TEXT, _TIKTOK_IN_TEXT, _X_IN_TEXT, _WEIBO_IN_TEXT, _TCN_IN_TEXT, _URL_IN_TEXT):
+    for pat in (
+        _DOUYIN_IN_TEXT,
+        _TIKTOK_IN_TEXT,
+        _BILI_IN_TEXT,
+        _X_IN_TEXT,
+        _WEIBO_IN_TEXT,
+        _TCN_IN_TEXT,
+        _URL_IN_TEXT,
+    ):
         m = pat.search(text)
         if m:
             return m.group(0).rstrip(".,;)]}")
@@ -317,11 +336,13 @@ def _normalize_weibo(text: str) -> str:
 
 
 def _normalize_bilibili(text: str) -> str:
-    """B 站：b23.tv 短链跟跳转到 bilibili.com。"""
+    """B 站：b23.tv 短链跟跳；去掉易触发风控的跟踪 query。"""
+    from bilibili import clean_bilibili_page_url
+
     raw = extract_url_from_text(text) or text.strip()
     low = raw.lower()
     if "b23.tv" not in low:
-        return raw
+        return clean_bilibili_page_url(raw)
     import requests
 
     session = requests.Session()
@@ -341,9 +362,24 @@ def _normalize_bilibili(text: str) -> str:
             proxies={"http": None, "https": None},
         )
         resp.raise_for_status()
-        return resp.url or raw
+        return clean_bilibili_page_url(resp.url or raw)
     except requests.RequestException:
-        return raw
+        return clean_bilibili_page_url(raw)
+
+
+def _reject_incomplete_xhs_paste(raw: str) -> None:
+    """避免只粘贴 xsec_token 片段导致走 yt-dlp 长时间挂起。"""
+    low = (raw or "").lower()
+    if "xsec_token" not in low and "xsec_source" not in low:
+        return
+    if "xiaohongshu.com" in low or "xhslink.cn" in low or "xhslink.com" in low:
+        if re.search(r"/(?:explore|discovery/item)/[0-9a-f]{8,}", raw, re.I):
+            return
+    raise ValueError(
+        "小红书链接不完整（常见原因：只复制了参数片段，缺少 explore/笔记 ID 与 https 域名）。"
+        "请在 App 或网页点「分享」→「复制链接」，整段粘贴，应类似 "
+        "https://www.xiaohongshu.com/explore/…?…xsec_token=…"
+    )
 
 
 def normalize_url(text: str) -> str:
@@ -351,6 +387,8 @@ def normalize_url(text: str) -> str:
     raw = (text or "").strip()
     if not raw:
         raise ValueError("URL 不能为空")
+
+    _reject_incomplete_xhs_paste(raw)
 
     extracted = extract_url_from_text(raw)
     candidate = extracted or raw
@@ -374,13 +412,10 @@ def normalize_url(text: str) -> str:
         return _normalize_weibo(raw)
     if platform == "xhs" or is_xhs_url(candidate) or is_xhs_url(raw):
         canon = canonical_xhs_url(extract_url_from_text(raw) or raw)
-        if "xhslink.com" in canon.lower():
-            try:
-                from xiaohongshu import resolve_xhs_share_url
+        from xiaohongshu import is_xhs_short_link, resolve_xhs_share_url
 
-                canon = resolve_xhs_share_url(canon)
-            except Exception:
-                pass
+        if is_xhs_short_link(canon):
+            canon = resolve_xhs_share_url(canon)
         return canon
     if platform == "iqiyi" or is_iqiyi_url(candidate) or is_iqiyi_url(raw):
         return canonical_iqiyi_url(extract_url_from_text(raw) or raw)

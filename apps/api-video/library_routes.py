@@ -10,7 +10,13 @@ from pydantic import BaseModel, Field
 
 from community_repo import video_has_community_playback_access
 from media_token import sign_playback_token, verify_playback_token
-from repo import delete_user_video, get_video, list_user_videos, save_video_cover
+from repo import (
+    claim_guest_analyses_batch,
+    delete_user_video,
+    get_video,
+    list_user_videos,
+    save_video_cover,
+)
 from session_auth import optional_user, require_user
 
 router = APIRouter(tags=["library"])
@@ -21,6 +27,19 @@ class SaveCoverRequest(BaseModel):
     video_id: Optional[str] = None
     analysis_id: Optional[str] = None
     post_id: Optional[str] = None
+
+
+class ClaimAnalysesRequest(BaseModel):
+    analysis_ids: list[str] = Field(..., max_length=50)
+
+
+@router.post("/api/library/claim")
+def api_claim_analyses(
+    req: ClaimAnalysesRequest,
+    user: dict = Depends(require_user),
+):
+    """批量认领无主游客分析记录到当前登录用户学习库。"""
+    return claim_guest_analyses_batch(req.analysis_ids, user["id"])
 
 
 @router.post("/api/videos/cover")

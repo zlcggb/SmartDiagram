@@ -37,7 +37,6 @@ from url_normalize import (
 )
 from bilibili import (
     DOWNLOAD_HEADERS as BILIBILI_HEADERS,
-    _SESSION as BILIBILI_SESSION,
     _api_get as _bili_api_get,
     _warm_session as _bili_warm,
     extract_avid,
@@ -244,7 +243,7 @@ def _download_bilibili_audio(url: str, browser: str | None, work_id: str) -> str
     """B 站走 DASH audio_url 直链下载（比下整段视频轻量）。"""
     import requests
 
-    from platform_cookies import get_anonymous_cookie_file, prepare_session_cookies
+    from platform_cookies import get_anonymous_cookie_file
 
     last_err: Exception | None = None
     audio_urls: list[str] = []
@@ -261,7 +260,6 @@ def _download_bilibili_audio(url: str, browser: str | None, work_id: str) -> str
             last_err = e
             if attempt == 0:
                 get_anonymous_cookie_file(refresh=True)
-                prepare_session_cookies(BILIBILI_SESSION, browser)
                 continue
             raise TranscriptError(f"B 站解析失败：{e}") from e
 
@@ -365,8 +363,17 @@ def _download_stream_to_wav(
     else:
         sess.trust_env = False
         proxies = {"http": None, "https": None}
-    resp = sess.get(
-        stream_url, headers=headers, stream=True, timeout=120, proxies=proxies
+    from dns_fallback import resilient_session_get
+    from xiaohongshu import normalize_xhs_media_url
+
+    stream_url = normalize_xhs_media_url(stream_url)
+    resp = resilient_session_get(
+        sess,
+        stream_url,
+        headers=headers,
+        stream=True,
+        timeout=120,
+        proxies=proxies,
     )
     resp.raise_for_status()
     raw = os.path.join(DOWNLOAD_DIR, f"audio_{work_id}.mp4")

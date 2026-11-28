@@ -10,7 +10,7 @@ load_local_env()
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
@@ -30,6 +30,7 @@ from docs_routes import router as docs_router
 from coach_lab.routes import router as coach_lab_router
 from wiki_routes import router as wiki_router
 from community_routes import router as community_router
+from session_auth import optional_user
 
 logger = logging.getLogger(__name__)
 ensure_proxy_env()
@@ -58,6 +59,28 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error("数据库初始化启动失败: %s", e)
 
+    import threading
+
+    def _warm_platform_cookies() -> None:
+        try:
+            from platform_cookies import bilibili_cookie_status, refresh_anonymous_cookies
+
+            refresh_anonymous_cookies(force=True)
+            st = bilibili_cookie_status()
+            logger.info(
+                "B 站 Cookie 预热完成: user_file=%s anonymous_buvid=%s",
+                st.get("user_cookies_configured"),
+                st.get("anonymous_has_buvid"),
+            )
+            if not st.get("user_cookies_configured") and not st.get("anonymous_has_buvid"):
+                logger.warning(
+                    "未检测到 buvid 且未挂载 cookies.txt，B 站解析在云机房 IP 上可能 HTTP 412。"
+                )
+        except Exception as e:
+            logger.warning("B 站匿名 Cookie 预热跳过: %s", e)
+
+    threading.Thread(target=_warm_platform_cookies, daemon=True).start()
+
     yield
 
     close_pool()
@@ -72,6 +95,20 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def attach_request_user_for_cookies(request: Request, call_next):
+    """已登录用户的解析请求优先使用其上传的平台 Cookie。"""
+    from cookie_store import set_request_user_id
+    from session_auth import resolve_user_from_bearer
+
+    user = resolve_user_from_bearer(request.headers.get("authorization"))
+    set_request_user_id(user["id"] if user else None)
+    try:
+        return await call_next(request)
+    finally:
+        set_request_user_id(None)
 
 app.include_router(ai_router)
 app.include_router(media_router)
@@ -139,7 +176,21 @@ def health():
         "app_db_configured": is_app_db_configured(),
         "db_ready": is_db_ready(),
         "database_type": "postgresql",
+        "bilibili": _bilibili_cookie_status(),
+        "xiaohongshu": _xiaohongshu_cookie_status(),
     }
+
+
+def _bilibili_cookie_status():
+    from platform_cookies import bilibili_cookie_status
+
+    return bilibili_cookie_status()
+
+
+def _xiaohongshu_cookie_status():
+    from platform_cookies import xiaohongshu_cookie_status
+
+    return xiaohongshu_cookie_status()
 
 
 @app.post("/api/info")
@@ -147,22 +198,39 @@ def api_info(req: InfoRequest):
     raw_url = (req.url or "").strip()
     if not raw_url:
         raise HTTPException(status_code=400, detail="URL 不能为空")
-    extracted = extract_url_from_text(raw_url)
-    if extracted:
-        url = extracted
-    elif raw_url.lower().startswith(("http://", "https://")):
-        url = raw_url
-    else:
-        raise HTTPException(status_code=400, detail="请输入合法的视频链接")
+    from url_normalize import normalize_url
+
     browser = _normalize_browser(req.browser)
     try:
+        url = normalize_url(raw_url)
         return get_video_info(url, browser=browser)
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=400, detail=classify_error(e))
 
 
+def _download_with_user_cookies(
+    user_id: str | None,
+    url: str,
+    format_id: str | None,
+    task_id: str,
+    title: str | None,
+    browser: str | None,
+) -> None:
+    from cookie_store import set_request_user_id
+
+    set_request_user_id(user_id)
+    try:
+        download_video(url, format_id, task_id, title, browser)
+    finally:
+        set_request_user_id(None)
+
+
 @app.post("/api/download")
-def api_download(req: DownloadRequest, background: BackgroundTasks):
+def api_download(
+    req: DownloadRequest,
+    background: BackgroundTasks,
+    user: Optional[dict] = Depends(optional_user),
+):
     raw_url = (req.url or "").strip()
     if not raw_url:
         raise HTTPException(status_code=400, detail="URL 不能为空")
@@ -171,8 +239,15 @@ def api_download(req: DownloadRequest, background: BackgroundTasks):
     browser = _normalize_browser(req.browser)
     task_id = uuid.uuid4().hex
     create_task(task_id, url, title=req.title)
+    uid = user["id"] if user else None
     background.add_task(
-        download_video, url, req.format_id, task_id, req.title, browser
+        _download_with_user_cookies,
+        uid,
+        url,
+        req.format_id,
+        task_id,
+        req.title,
+        browser,
     )
     return {"task_id": task_id}
 

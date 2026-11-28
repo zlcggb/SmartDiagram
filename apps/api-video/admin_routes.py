@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, field_validator
 
 from auth_service import AuthError, get_user_by_id, hash_password, register_user
@@ -349,3 +349,56 @@ def admin_delete_video(video_id: str, admin: dict = Depends(require_admin)):
             pass
 
     return {"ok": True, "message": "视频记录与分析已删除"}
+
+
+async def _read_cookie_upload(file: UploadFile) -> bytes:
+    from cookie_store import MAX_COOKIE_BYTES
+
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        part = await file.read(65536)
+        if not part:
+            break
+        total += len(part)
+        if total > MAX_COOKIE_BYTES:
+            raise HTTPException(status_code=400, detail="cookies 文件过大（上限 512KB）")
+        chunks.append(part)
+    return b"".join(chunks)
+
+
+@router.get("/platform-cookies")
+def admin_get_platform_cookies(admin: dict = Depends(require_admin)):
+    from cookie_store import admin_cookie_management_status
+
+    return admin_cookie_management_status()
+
+
+@router.post("/platform-cookies")
+async def admin_upload_platform_cookies(
+    file: UploadFile = File(...),
+    admin: dict = Depends(require_admin),
+):
+    from cookie_store import admin_cookie_management_status, save_admin_cookies
+
+    content = await _read_cookie_upload(file)
+    try:
+        save_admin_cookies(content)
+        return admin_cookie_management_status()
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@router.delete("/platform-cookies")
+def admin_delete_platform_cookies(admin: dict = Depends(require_admin)):
+    from cookie_store import admin_cookie_management_status, delete_admin_cookies
+
+    delete_admin_cookies()
+    return admin_cookie_management_status()
+
+
+@router.post("/platform-cookies/verify")
+def admin_verify_platform_cookies(admin: dict = Depends(require_admin)):
+    from platform_cookies import verify_site_platform_cookies
+
+    return verify_site_platform_cookies()

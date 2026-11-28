@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, field_validator
 
 from auth_service import (
@@ -91,3 +91,53 @@ def api_patch_profile(body: ProfilePatchBody, user: dict = Depends(require_user)
         )
     except AuthError as e:
         raise HTTPException(status_code=400, detail={"code": "profile_error", "message": str(e)}) from e
+
+
+async def _read_cookie_upload(file: UploadFile) -> bytes:
+    from cookie_store import MAX_COOKIE_BYTES
+
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        part = await file.read(65536)
+        if not part:
+            break
+        total += len(part)
+        if total > MAX_COOKIE_BYTES:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "file_too_large", "message": "cookies 文件过大（上限 512KB）"},
+            )
+        chunks.append(part)
+    return b"".join(chunks)
+
+
+@router.get("/api/auth/me/platform-cookies")
+def api_my_platform_cookies_status(user: dict = Depends(require_user)):
+    from cookie_store import user_cookie_status
+
+    return user_cookie_status(user["id"])
+
+
+@router.post("/api/auth/me/platform-cookies")
+async def api_upload_my_platform_cookies(
+    file: UploadFile = File(...),
+    user: dict = Depends(require_user),
+):
+    from cookie_store import save_user_cookies
+
+    content = await _read_cookie_upload(file)
+    try:
+        return save_user_cookies(user["id"], content)
+    except ValueError as e:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "invalid_cookie_file", "message": str(e)},
+        ) from e
+
+
+@router.delete("/api/auth/me/platform-cookies")
+def api_delete_my_platform_cookies(user: dict = Depends(require_user)):
+    from cookie_store import delete_user_cookies
+
+    return delete_user_cookies(user["id"])

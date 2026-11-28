@@ -170,7 +170,9 @@ def embed_facebook(page_url: str, *, reason: str = "") -> dict[str, Any]:
 def embed_bilibili_bvid(bvid: str, page_url: str, *, reason: str = "") -> dict[str, Any]:
     cid = None
     try:
-        r = requests.get(
+        from dns_fallback import resilient_requests_get
+
+        r = resilient_requests_get(
             "https://api.bilibili.com/x/web-interface/view",
             params={"bvid": bvid},
             timeout=12,

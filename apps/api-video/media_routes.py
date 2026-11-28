@@ -208,6 +208,8 @@ def _open_upstream_stream(
     base_headers: dict,
     range_header: str | None,
 ):
+    from dns_fallback import resilient_session_get
+
     headers = dict(base_headers or {})
     if range_header:
         headers["Range"] = range_header
@@ -215,7 +217,10 @@ def _open_upstream_stream(
     if needs_overseas_proxy(upstream_url):
         proxy = get_overseas_proxy()
         proxies = {"http": proxy, "https": proxy} if proxy else None
-    return requests.get(
+    session = requests.Session()
+    session.trust_env = False
+    return resilient_session_get(
+        session,
         upstream_url,
         headers=headers,
         stream=True,

@@ -387,6 +387,19 @@ def api_community_add_comment(
     return {"ok": True, "item": item}
 
 
+@router.delete("/api/community/comments/{comment_id}")
+def api_delete_own_comment(
+    comment_id: str,
+    user: dict = Depends(require_user),
+):
+    from community_repo import delete_comment_by_user
+
+    res = delete_comment_by_user(comment_id, user["id"])
+    if not res:
+        raise HTTPException(status_code=404, detail="评论不存在或无权删除")
+    return res
+
+
 @router.post("/api/community/comments/{comment_id}/report")
 def api_report_comment(
     comment_id: str,

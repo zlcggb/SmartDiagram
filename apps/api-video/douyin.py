@@ -254,6 +254,7 @@ def _solve_and_set_waf_cookie(html: str, page_url: str) -> bool:
 
 def _fetch_item_info_api(aweme_id: str) -> dict | None:
     """优先走 iesdouyin 公开 iteminfo API。"""
+    _ensure_session_cookies()
     try:
         resp = _SESSION.get(
             _ITEMINFO_API,
@@ -392,8 +393,17 @@ def classify_douyin_network_error(err: BaseException) -> dict:
 # 独立 Session：忽略系统 HTTP_PROXY，抖音必须直连国内节点。
 _SESSION = requests.Session()
 _SESSION.trust_env = False
-_load_cookies_into_session(_SESSION)
-load_anonymous_into_session(_SESSION)
+_session_cookies_ready = False
+
+
+def _ensure_session_cookies() -> None:
+    """首请求再加载 Cookie，避免 import douyin 时同步拉全网匿名 Cookie 阻塞 Uvicorn 启动。"""
+    global _session_cookies_ready
+    if _session_cookies_ready:
+        return
+    _load_cookies_into_session(_SESSION)
+    load_anonymous_into_session(_SESSION)
+    _session_cookies_ready = True
 
 
 def _http_get(url: str, timeout: int = 15, *, mobile: bool = False) -> tuple[str, str]:
@@ -402,6 +412,7 @@ def _http_get(url: str, timeout: int = 15, *, mobile: bool = False) -> tuple[str
     抖音为国内服务，必须直连；若走 HTTP_PROXY 海外节点会导致 SSL 握手失败。
     mobile=True 时用 iPhone UA，分享页才能返回 _ROUTER_DATA。
     """
+    _ensure_session_cookies()
     headers = {
         "User-Agent": _UA_MOBILE if mobile else _UA_DESKTOP,
         "Accept-Language": "zh-CN,zh;q=0.9",

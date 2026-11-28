@@ -323,6 +323,9 @@ def publish_post(
     author_id: str,
     analysis_id: str,
 ) -> dict:
+    import repo
+
+    repo.claim_guest_analysis_for_user(str(analysis_id), str(author_id))
     with db_cursor() as cur:
         cur.execute(
             """
@@ -872,6 +875,42 @@ def hide_comment(comment_id: str) -> bool:
             (pid, pid),
         )
     return True
+
+
+def delete_comment_by_user(comment_id: str, user_id: str) -> dict | None:
+    """评论者删自己评论，或帖子作者删该帖下任意可见评论（软隐藏）。"""
+    with db_cursor() as cur:
+        cur.execute(
+            """
+            SELECT c.user_id, c.post_id, c.status, p.author_id
+            FROM community_comments c
+            JOIN community_posts p ON p.id = c.post_id
+            WHERE c.id = %s
+            """,
+            (str(comment_id),),
+        )
+        row = cur.fetchone()
+        if not row or row["status"] != "visible":
+            return None
+        uid = str(user_id)
+        is_comment_author = str(row["user_id"]) == uid
+        is_post_author = str(row["author_id"]) == uid
+        if not is_comment_author and not is_post_author:
+            return None
+        post_id = str(row["post_id"])
+    if not hide_comment(comment_id):
+        return None
+    with db_cursor() as cur:
+        cur.execute(
+            "SELECT comment_count FROM community_posts WHERE id = %s",
+            (post_id,),
+        )
+        cnt_row = cur.fetchone()
+    return {
+        "ok": True,
+        "post_id": post_id,
+        "comment_count": int(cnt_row["comment_count"] or 0) if cnt_row else 0,
+    }
 
 
 def list_posts_admin(page: int = 1, page_size: int = 30, status: str | None = None) -> dict:

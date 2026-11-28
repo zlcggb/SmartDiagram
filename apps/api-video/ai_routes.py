@@ -192,6 +192,34 @@ def _run_summary_from_segments(
     user_id: Optional[str] = None,
 ) -> None:
     """复用已有字幕 segments，跳过音频下载与 ASR，仅按指定风格重新生成研报与导图。"""
+    from cookie_store import set_request_user_id
+
+    set_request_user_id(user_id)
+    try:
+        _run_summary_from_segments_body(
+            task_id=task_id,
+            segments=segments,
+            source_kind=source_kind,
+            target_lang=target_lang,
+            report_style=report_style,
+            prompt=prompt,
+            preserved_quiz=preserved_quiz,
+            user_id=user_id,
+        )
+    finally:
+        set_request_user_id(None)
+
+
+def _run_summary_from_segments_body(
+    task_id: str,
+    segments: list,
+    source_kind: str,
+    target_lang: str,
+    report_style: str = "deep_report",
+    prompt: Optional[str] = None,
+    preserved_quiz: Optional[dict] = None,
+    user_id: Optional[str] = None,
+) -> None:
     import time
     t0 = time.time()
 
@@ -310,6 +338,31 @@ def _run_summary(
     target_lang: str,
     prompt: Optional[str] = None,
     report_style: str = "deep_report",
+    user_id: Optional[str] = None,
+) -> None:
+    from cookie_store import set_request_user_id
+
+    set_request_user_id(user_id)
+    try:
+        _run_summary_body(
+            task_id=task_id,
+            url=url,
+            browser=browser,
+            target_lang=target_lang,
+            prompt=prompt,
+            report_style=report_style,
+        )
+    finally:
+        set_request_user_id(None)
+
+
+def _run_summary_body(
+    task_id: str,
+    url: str,
+    browser: Optional[str],
+    target_lang: str,
+    prompt: Optional[str] = None,
+    report_style: str = "deep_report",
 ) -> None:
     import time
     t0 = time.time()
@@ -396,6 +449,29 @@ def _run_summary(
 
 
 def _run_summary_upload(
+    task_id: str,
+    file_id: str,
+    target_lang: str,
+    prompt: Optional[str] = None,
+    report_style: str = "deep_report",
+    user_id: Optional[str] = None,
+) -> None:
+    from cookie_store import set_request_user_id
+
+    set_request_user_id(user_id)
+    try:
+        _run_summary_upload_body(
+            task_id=task_id,
+            file_id=file_id,
+            target_lang=target_lang,
+            prompt=prompt,
+            report_style=report_style,
+        )
+    finally:
+        set_request_user_id(None)
+
+
+def _run_summary_upload_body(
     task_id: str,
     file_id: str,
     target_lang: str,
@@ -742,6 +818,7 @@ def api_summarize(
             target_lang,
             prompt=req.prompt,
             report_style=report_style,
+            user_id=user_id,
         )
         return {"task_id": task_id}
 
@@ -827,6 +904,7 @@ def api_summarize(
         target_lang,
         prompt=req.prompt,
         report_style=report_style,
+        user_id=user_id,
     )
     return {"task_id": task_id}
 

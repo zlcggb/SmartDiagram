@@ -32,7 +32,7 @@ from url_normalize import (
     needs_overseas_proxy,
     normalize_url,
 )
-from platform_cookies import get_anonymous_cookie_file
+from platform_cookies import get_anonymous_cookie_file, resolve_cookies_file
 from bilibili import DOWNLOAD_HEADERS as BILIBILI_HEADERS
 from bilibili import extract_bilibili, is_bilibili_url as _is_bilibili_url, parse_bilibili_qn
 from x_twmd import DOWNLOAD_HEADERS as X_HEADERS
@@ -70,12 +70,8 @@ def _apply_js_runtime(opts: dict) -> None:
 
 
 def _resolve_cookies_file() -> str | None:
-    """解析可用的 cookies 文件路径：环境变量优先，其次默认 backend/cookies.txt。"""
-    if COOKIES_FILE and os.path.exists(COOKIES_FILE):
-        return COOKIES_FILE
-    if os.path.exists(DEFAULT_COOKIES_FILE):
-        return DEFAULT_COOKIES_FILE
-    return None
+    """与 platform_cookies 一致：用户/管理员上传 > 环境变量 > legacy 文件。"""
+    return resolve_cookies_file()
 
 # 可选：bgutil PO Token provider 的 HTTP 地址。
 # 默认（留空）时 yt-dlp 插件会自动连本机 http://127.0.0.1:4416，无需配置。
@@ -277,6 +273,15 @@ def classify_error(err) -> dict:
         return {"code": "douyin_network", "message": msg}
     if msg.startswith(("视频不存在", "视频不可访问", "视频已被", "视频仅", "该视频当前", "抖音短链在服务端")):
         return {"code": "unavailable", "message": msg}
+    if "xsec_token" in msg or "小红书" in msg or "xiaohongshu" in low or "xhslink" in low or "风控验证" in msg:
+        if "login" in low and "unsupported url" in low:
+            from xiaohongshu import _XHS_LOGIN_HINT
+
+            return {"code": "xhs_share", "message": _XHS_LOGIN_HINT}
+        if "风控" in msg or "461" in msg:
+            return {"code": "xhs_cookie", "message": msg}
+        if "xsec_token" in msg or "xhslink" in low:
+            return {"code": "xhs_share", "message": msg}
     if "fresh cookies" in low:
         return {
             "code": "douyin_cookie",
@@ -309,9 +314,12 @@ def classify_error(err) -> dict:
                 "code": "needs_login",
                 "message": (
                     "B 站拒绝了请求（HTTP 412，反爬校验）。"
-                    "公开视频通常只需匿名 Cookie，请重试一次；若仍失败，"
-                    "请在浏览器打开 bilibili.com 后用扩展导出 cookies.txt 放到 backend/cookies.txt。"
-                    "（会员/高码率视频才需要登录账号。）"
+                    "① 先直接重试一次（系统会自动刷新匿名 Cookie）；"
+                    "② 线上站点无法读取您电脑里的 Firefox/Chrome，"
+                    "请在浏览器登录 bilibili.com 后，用扩展「Get cookies.txt LOCALLY」导出 Netscape 格式，"
+                    "由管理员在管理控制台上传全站 cookies.txt，或放到服务器 backend/cookies.txt；"
+                    "③ 云服务器 IP 若被 B 站风控，需换 IP 或使用含登录态的 cookies。"
+                    "（大会员专享片源仍需有效大会员 Cookie。）"
                 ),
             }
         return {
@@ -757,13 +765,25 @@ def get_video_info(url: str, browser: str | None = None) -> dict:
             raise primary
 
     if _is_bilibili_url(url):
+
+        def _bili_run(use_browser: str | None, _clients=None):
+            return _bilibili_info_from_api(url, browser=use_browser)
+
         try:
-            return _bilibili_info_from_api(url, browser=browser)
-        except Exception:
-            pass
+            return _bili_run(browser)
+        except Exception as e:  # noqa: BLE001
+            try:
+                return _recover(_bili_run, browser, e)
+            except Exception:
+                raise
 
     if _is_x_url(url):
         return _x_info_from_twmd(url, browser=browser)
+
+    if "xiaohongshu.com" in url.lower() and "/login" in url.lower():
+        from xiaohongshu import _XHS_LOGIN_HINT
+
+        raise ValueError(_XHS_LOGIN_HINT)
 
     if _is_xhs_url(url):
         return _xhs_info_from_api(url, browser=browser)
@@ -1075,28 +1095,49 @@ def _download_xhs(
     title: str | None,
     browser: str | None = None,
 ) -> bool:
+    from xiaohongshu import download_xhs_media_to_file
+
     try:
         d = extract_xiaohongshu(url, browser=browser)
     except Exception:
         return False
 
-    outtmpl = os.path.join(DOWNLOAD_DIR, f"{task_id}.%(ext)s")
-    opts = {
-        "outtmpl": outtmpl,
-        "quiet": True,
-        "no_warnings": True,
-        "noplaylist": True,
-        "http_headers": XHS_HEADERS,
-    }
-    if FFMPEG_LOCATION:
-        opts["ffmpeg_location"] = FFMPEG_LOCATION
+    target_mp4 = os.path.join(DOWNLOAD_DIR, f"{task_id}.mp4")
     try:
-        _run_ytdlp(opts, task_id, {"url": d["video_url"], "download": True})
+        from tasks import find_existing_video_file, register_video_cache
+
+        existing = find_existing_video_file(url)
+        if existing and os.path.isfile(existing) and os.path.getsize(existing) > 0:
+            if os.path.abspath(existing) != os.path.abspath(target_mp4):
+                shutil.copy2(existing, target_mp4)
+            _finalize_download(task_id, title, d.get("title"))
+            register_video_cache(url, target_mp4)
+            return True
+    except Exception:
+        pass
+
+    try:
+        download_xhs_media_to_file(
+            d["video_url"],
+            target_mp4,
+            browser=browser,
+            task_id=task_id,
+        )
         if is_cancel_requested(task_id):
             _cleanup_partial(task_id)
             update_task(task_id, status="cancelled", speed=None, eta=None)
             return True
         _finalize_download(task_id, title, d.get("title"))
+        try:
+            from tasks import register_video_cache
+
+            register_video_cache(url, target_mp4)
+        except Exception:
+            pass
+        return True
+    except DownloadCancelled:
+        _cleanup_partial(task_id)
+        update_task(task_id, status="cancelled", speed=None, eta=None)
         return True
     except Exception:
         _cleanup_partial(task_id)
@@ -1242,8 +1283,9 @@ def download_video(
         _handle_download_error(
             task_id,
             ValueError(
-                "小红书下载失败。请使用 App/网页「分享」复制的完整链接（须含 xsec_token）；"
-                "若提示 token 过期，请重新分享。通常无需登录或导出 Cookie。"
+                "小红书下载失败。请使用带 xsec_token 的完整分享链接；"
+                "本地开发请勾选「读取浏览器登录态」（Firefox）；"
+                "仍失败请在管理台上传全站 cookies.txt 或检查 CDN/网络（xhscdn 域名需可访问）。"
             ),
         )
         clear_task_controls(task_id)

@@ -61,7 +61,12 @@ from x_twmd import (
     extract_x_public,
     is_x_url,
 )
-from xiaohongshu import extract_xiaohongshu, is_xhs_url
+from xiaohongshu import (
+    extract_xiaohongshu,
+    is_xhs_url,
+    normalize_xhs_media_url,
+    xhs_request_headers,
+)
 from yt_dlp import YoutubeDL
 
 _YT_ID_RE = re.compile(
@@ -420,15 +425,32 @@ def _ytdlp_playback_url(
     return _playback_from_info(info)
 
 
-def _resolve_bilibili_playback(url: str, format_id: str | None) -> dict[str, Any]:
+def _resolve_bilibili_playback(
+    url: str,
+    format_id: str | None,
+    browser: str | None = None,
+) -> dict[str, Any]:
     try:
-        d = extract_bilibili(url, qn=parse_bilibili_qn(format_id), browser=None)
+        d = extract_bilibili(
+            url,
+            qn=parse_bilibili_qn(format_id),
+            browser=browser,
+            prefer_muxed=True,
+        )
+        # 在线播放优先使用有声合并流（durl）；仅降级到 DASH 分离流时才带 dash_separate_audio 标记。
+        if d.get("video_url"):
+            out = _proxy_playback_src(
+                d["video_url"],
+                BILIBILI_HEADERS,
+                "progressive",
+                source="bilibili",
+                source_url=url,
+            )
+            if d.get("audio_url"):
+                out["dash_separate_audio"] = True
+            return out
         if d.get("audio_url"):
             return _embed_bilibili(d)
-        if d.get("video_url"):
-            return _proxy_playback_src(
-                d["video_url"], BILIBILI_HEADERS, "progressive", source="bilibili"
-            )
         raise ValueError("B 站未返回可播放地址")
     except Exception:
         bvid = extract_bvid(url)
@@ -508,11 +530,19 @@ def _resolve_facebook_playback(url: str) -> dict[str, Any]:
         return embed_facebook(url, reason=_EMBED_FALLBACK)
 
 
-def _resolve_xhs_playback(url: str) -> dict[str, Any]:
+def _resolve_xhs_playback(url: str, browser: str | None = None) -> dict[str, Any]:
     try:
-        d = extract_xiaohongshu(url, browser=None)
+        d = extract_xiaohongshu(url, browser=browser)
         if d.get("video_url"):
-            return _proxy_playback_src(d["video_url"], {}, "progressive", source="xhs")
+            media_url = normalize_xhs_media_url(d["video_url"])
+            headers = xhs_request_headers(browser)
+            return _proxy_playback_src(
+                media_url,
+                headers,
+                "progressive",
+                source="xhs",
+                source_url=url,
+            )
         raise ValueError("小红书未返回播放地址")
     except Exception as e:
         msg = str(e)
@@ -645,7 +675,7 @@ def _resolve_url_playback_inner(
         return _resolve_youtube_playback(url, format_id, browser=browser)
 
     if is_bilibili_url(url):
-        return _resolve_bilibili_playback(url, format_id)
+        return _resolve_bilibili_playback(url, format_id, browser=browser)
 
     if is_tiktok_url(url):
         return _resolve_tiktok_playback(url)
@@ -673,7 +703,7 @@ def _resolve_url_playback_inner(
         return _resolve_x_playback(url)
 
     if is_xhs_url(url):
-        return _resolve_xhs_playback(url)
+        return _resolve_xhs_playback(url, browser=browser)
 
     if is_iqiyi_url(url):
         return _resolve_iqiyi_playback(url, format_id)
