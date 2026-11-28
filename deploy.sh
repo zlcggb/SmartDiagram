@@ -290,19 +290,11 @@ ensure_deploy_environment() {
 # ── 拉取代码 ──
 pull_code() {
     if [ -d ".git" ]; then
-        local before_revision after_revision baseline_rev
+        local before_revision after_revision
         if ! git diff --quiet || ! git diff --cached --quiet; then
             error "服务器工作区存在未提交修改，已停止更新以免覆盖。请先提交或备份这些修改"
         fi
         before_revision="$(git rev-parse HEAD)"
-        baseline_rev="${SMARTDIAGRAM_PREV_REV:-}"
-        if [ -z "$baseline_rev" ] && [ -f "$DEPLOY_LAST_REV_FILE" ]; then
-            baseline_rev="$(tr -d '[:space:]' < "$DEPLOY_LAST_REV_FILE")"
-        fi
-        if [ -z "$baseline_rev" ]; then
-            baseline_rev="$before_revision"
-        fi
-        export SMARTDIAGRAM_PREV_REV="$baseline_rev"
 
         info "拉取最新代码..."
         git pull --ff-only origin "$DEPLOY_BRANCH" || {
