@@ -6,9 +6,12 @@
 遵循开闭原则。
 """
 import glob
+import logging
 import os
 import re
 import subprocess
+
+logger = logging.getLogger(__name__)
 
 # HuggingFace 模型下载镜像（faster-whisper 首次会从 HF 拉模型）。
 # 国内直连 huggingface.co 常失败，默认走 hf-mirror；用户可用 HF_ENDPOINT 覆盖。
@@ -295,22 +298,36 @@ def _download_bilibili_audio(url: str, browser: str | None, work_id: str) -> str
         _safe_remove(raw)
 
 
-def _download_douyin_audio(url: str, work_id: str) -> str:
-    """抖音走分享页 / iteminfo API 直链，采用 4 线程分块并发拉取并缓存原视频。"""
-    data = extract_douyin(url)
+def _download_douyin_audio(
+    url: str,
+    work_id: str,
+    *,
+    douyin_data: dict | None = None,
+    on_progress=None,
+) -> str:
+    """抖音走分享页 / iteminfo API 直链，采用 6 线程分块并发拉取并缓存原视频。"""
+    data = (
+        douyin_data
+        if (douyin_data and douyin_data.get("play_url"))
+        else extract_douyin(url)
+    )
     play_url = data.get("play_url")
     if not play_url:
         raise TranscriptError("抖音未返回播放地址。")
 
     raw = os.path.join(DOWNLOAD_DIR, f"audio_{work_id}.mp4")
 
-    # 1. 尝试 4 线程分片并发拉取
+    # 1. 尝试 6 线程分片并发拉取（支持进度回调）
     chunked_ok = False
     try:
         from chunked_downloader import download_file_chunked
 
         chunked_ok = download_file_chunked(
-            play_url, raw, headers=DOUYIN_HEADERS, concurrency=4
+            play_url,
+            raw,
+            headers=DOUYIN_HEADERS,
+            concurrency=6,
+            on_progress=on_progress,
         )
     except Exception:
         chunked_ok = False
@@ -682,6 +699,73 @@ def fetch_bilibili_subtitles(url: str, browser: str | None) -> list | None:
     return repair_segments_list(segments) or None
 
 
+def _run_cloud_asr_on_stream(
+    stream_url: str,
+    work_id: str,
+    progress=None,
+    *,
+    duration: float,
+    headers: dict | None = None,
+    topic_context: str | None = None,
+) -> list:
+    """免全量落盘：并发 HTTP Range 抽音 + 边切边转写。"""
+    from cloud_asr import transcribe_stream_url
+
+    has_asr_chunk = [False]
+
+    def _p(stage: str, percent: float | None = None, message: str | None = None, **extra):
+        if progress:
+            try:
+                progress(stage, percent, message, **extra)
+            except TypeError:
+                if message is not None:
+                    progress(stage, percent, message)
+                else:
+                    progress(stage, percent)
+
+    _p("transcribing", 12, "正在并发分段提取音轨并实时语音识别…")
+
+    def _extract_prog(done: int, total: int):
+        if not has_asr_chunk[0]:
+            _p(
+                "transcribing",
+                12 + int(16 * done / max(total, 1)),
+                f"正在并发提取音频分片 ({done}/{total})…",
+            )
+
+    def _cloud_prog(done: int, total: int):
+        _p("transcribing", 28 + int(32 * done / max(total, 1)))
+
+    def _on_chunk_done(idx: int, segs: list, all_segs: list):
+        has_asr_chunk[0] = True
+        fmt_segs = [
+            {
+                "start": int(s.get("start", 0)),
+                "time": _format_timestamp(s.get("start", 0)),
+                "text": s.get("text", ""),
+            }
+            for s in all_segs
+        ]
+        latest_text = segs[-1]["text"] if segs else ""
+        _p(
+            "transcribing",
+            None,
+            f"已转写 {len(all_segs)} 句：{latest_text[:28]}...",
+            partial_transcript=fmt_segs,
+        )
+
+    return transcribe_stream_url(
+        stream_url,
+        work_id,
+        duration=duration,
+        headers=headers,
+        progress=_cloud_prog,
+        topic_context=topic_context,
+        on_chunk_done=_on_chunk_done,
+        on_extract_progress=_extract_prog,
+    )
+
+
 def get_transcript(
     url: str,
     browser: str | None,
@@ -689,27 +773,29 @@ def get_transcript(
     progress=None,
     prompt: str | None = None,
 ) -> dict:
-    """获取转写：平台字幕 → 云端 ASR → 本地 Whisper。
+    """获取转写：平台字幕 → 流式云端 ASR（免全量下载）→ 兜底音视频下载 + 云端/本地转写。
 
     返回 {"source": "subtitle"|"cloud_asr"|"asr", "segments": [...]}。
     progress(stage, percent) 可选，用于前端进度条。
     """
     url = normalize_url(url)
 
-    # 自动解析当前视频标题/主题，作为 ASR 先验上下文
+    # 自动解析当前视频标题/主题，同时保留前置解析结果以免二次重复拉取
     video_title = None
+    douyin_data = None
+    xhs_data = None
     try:
         if is_douyin_url(url):
-            d = extract_douyin(url)
-            video_title = d.get("title")
+            douyin_data = extract_douyin(url)
+            video_title = douyin_data.get("title")
         elif is_bilibili_url(url):
             bvid = extract_bvid(url)
             if bvid:
                 view = _bili_api_get(_BILI_VIEW_API, {"bvid": bvid})
                 video_title = (view or {}).get("title")
         elif is_xhs_url(url):
-            d = extract_xiaohongshu(url, browser=browser)
-            video_title = d.get("title")
+            xhs_data = extract_xiaohongshu(url, browser=browser)
+            video_title = xhs_data.get("title")
     except Exception:
         pass
 
@@ -754,7 +840,7 @@ def get_transcript(
             progress=progress,
         )
 
-    _report(18, "正在获取视频字幕…")
+    _report(10, "正在准备视频音轨…")
 
     # 2) 优先检查是否已有本地下载完成的视频（或当前正在下载），复用提取音频（0网络等待）
     wav = None
@@ -789,13 +875,83 @@ def get_transcript(
             if wav:
                 _safe_remove(wav)
 
-    # 3) 无本地缓存 → 走网络下载音频
+    # 2.5) 对音画合流平台优先走免落地并发 HTTP Range 流式抽音 + 边切边识别
+    from cloud_asr import ASR_MODE, StreamRangeUnsupported, is_cloud_asr_available
+    from summary_tasks import SummaryCancelledError
+
+    if is_cloud_asr_available():
+        stream_url = None
+        stream_duration = 0.0
+        stream_headers = None
+        try:
+            if is_douyin_url(url):
+                if not (douyin_data and douyin_data.get("play_url")):
+                    douyin_data = extract_douyin(url)
+                stream_url = douyin_data.get("play_url")
+                stream_duration = float(douyin_data.get("duration") or 0)
+                stream_headers = DOUYIN_HEADERS
+            elif is_xhs_url(url):
+                if not xhs_data:
+                    xhs_data = extract_xiaohongshu(url, browser=browser)
+                stream_url = xhs_data.get("video_url")
+                stream_duration = float(xhs_data.get("duration") or 0)
+                stream_headers = XHS_HEADERS
+            elif is_weibo_url(url):
+                weibo_data = extract_weibo(url, browser=browser)
+                stream_url = weibo_data.get("video_url")
+                stream_duration = float(weibo_data.get("duration") or 0)
+                stream_headers = WEIBO_HEADERS
+        except Exception as e:
+            logger.debug("流式转写元数据读取跳过，转入常规下载链路 (%s): %s", url, e)
+            stream_url = None
+
+        if stream_url and stream_duration > 0:
+            try:
+                stream_segments = _run_cloud_asr_on_stream(
+                    stream_url,
+                    work_id,
+                    progress,
+                    duration=stream_duration,
+                    headers=stream_headers,
+                    topic_context=topic_context,
+                )
+                if stream_segments:
+                    return _enrich_with_vision(
+                        {"source": "cloud_asr", "segments": stream_segments},
+                        url=url,
+                        browser=browser,
+                        work_id=work_id,
+                        progress=progress,
+                    )
+            except SummaryCancelledError:
+                raise
+            except StreamRangeUnsupported as e:
+                logger.warning("流式分段抽音不支持或降级（%s）: %s", url, e)
+            except TranscriptError:
+                if ASR_MODE == "cloud":
+                    raise
+                logger.warning("流式云端转写失败，回退常规下载（%s）", url, exc_info=True)
+            except Exception as e:
+                logger.warning("流式转写异常，回退常规下载（%s）: %s", url, e)
+
+    # 3) 无本地缓存且未命中流式通道 → 走常规下载音频（并实时上报下载进度）
     try:
         if is_bilibili_url(url):
             wav = _download_bilibili_audio(url, browser, work_id)
         elif is_douyin_url(url):
+            def _dl_prog(pct: float, spd: float | None = None, eta: int | None = None):
+                mapped_pct = 10 + int(16 * min(max(float(pct or 0), 0.0), 100.0) / 100.0)
+                spd_str = f" ({spd / 1024 / 1024:.1f} MB/s)" if spd and spd > 0 else ""
+                eta_str = f" · 约剩 {int(eta)}s" if eta and eta > 0 else ""
+                _report(mapped_pct, f"正在拉取视频音轨… {pct:.0f}%{spd_str}{eta_str}")
+
             try:
-                wav = _download_douyin_audio(url, work_id)
+                wav = _download_douyin_audio(
+                    url,
+                    work_id,
+                    douyin_data=douyin_data,
+                    on_progress=_dl_prog,
+                )
             except ValueError as e:
                 # 保留 douyin.py 的明确报错（网络 / 失效 / 极少数需 Cookie）
                 raise TranscriptError(str(e)) from e

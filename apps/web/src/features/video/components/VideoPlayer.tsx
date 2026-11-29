@@ -408,7 +408,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
           ref={videoRef}
           src={videoSrc}
           poster={poster || existingCoverUrl || undefined}
-          preload="auto"
+          preload="metadata"
           controls
           playsInline
           className="h-full w-full object-contain bg-black"

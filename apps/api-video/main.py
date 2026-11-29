@@ -7,6 +7,7 @@ from env_loader import load_local_env
 
 load_local_env()
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -99,15 +100,23 @@ app.add_middleware(
 
 @app.middleware("http")
 async def attach_request_user_for_cookies(request: Request, call_next):
-    """已登录用户的解析请求优先使用其上传的平台 Cookie。"""
+    """已登录用户的解析请求优先使用其上传的平台 Cookie，并缓存解析结果供依赖复用。"""
     from cookie_store import set_request_user_id
-    from session_auth import resolve_user_from_bearer
+    from session_auth import (
+        reset_request_resolved_user,
+        resolve_user_from_bearer,
+        set_request_resolved_user,
+    )
 
-    user = resolve_user_from_bearer(request.headers.get("authorization"))
+    user = await asyncio.to_thread(
+        resolve_user_from_bearer, request.headers.get("authorization")
+    )
     set_request_user_id(user["id"] if user else None)
+    user_token = set_request_resolved_user(user)
     try:
         return await call_next(request)
     finally:
+        reset_request_resolved_user(user_token)
         set_request_user_id(None)
 
 app.include_router(ai_router)

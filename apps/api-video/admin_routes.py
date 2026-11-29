@@ -238,6 +238,9 @@ def admin_update_user(user_id: str, body: UpdateUserRequest, admin: dict = Depen
         sql = f"UPDATE users SET {', '.join(updates)} WHERE id = %s"
         with db_cursor() as cur:
             cur.execute(sql, tuple(params))
+        from auth_service import invalidate_platform_user_cache
+
+        invalidate_platform_user_cache(user_id)
 
     return get_user_by_id(user_id)
 

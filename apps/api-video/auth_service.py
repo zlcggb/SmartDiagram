@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 from typing import Any
 import uuid
@@ -130,12 +131,36 @@ def verify_platform_token(token: str) -> dict[str, Any] | None:
     }
 
 
+_PLATFORM_SYNC_CACHE: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
+_PLATFORM_SYNC_LOCK = threading.Lock()
+_PLATFORM_SYNC_TTL_SEC = float(os.environ.get("PLATFORM_USER_SYNC_TTL_SEC", "120"))
+
+
+def invalidate_platform_user_cache(user_id: str | None = None) -> None:
+    """清理平台用户同步缓存（传入 user_id 时仅清理对应用户，否则全清）。"""
+    with _PLATFORM_SYNC_LOCK:
+        if user_id is None:
+            _PLATFORM_SYNC_CACHE.clear()
+            return
+        uid = _to_valid_uuid(user_id)
+        for k in [key for key in _PLATFORM_SYNC_CACHE if key[0] == uid]:
+            _PLATFORM_SYNC_CACHE.pop(k, None)
+
+
 def ensure_platform_user_synced(platform_user: dict[str, Any]) -> dict[str, Any]:
-    """将平台登录用户自动同步到 vidgrab 数据库 users 表（幂等）。"""
+    """将平台登录用户自动同步到 vidgrab 数据库 users 表（幂等，带短时内存缓存防高频轮询锁库）。"""
     uid = platform_user["id"]
     email = platform_user["email"]
     role = platform_user["role"]
     display_name = platform_user.get("display_name") or email.split("@")[0]
+    cache_key = (uid, role)
+    now = time.monotonic()
+
+    if _PLATFORM_SYNC_TTL_SEC > 0:
+        with _PLATFORM_SYNC_LOCK:
+            cached = _PLATFORM_SYNC_CACHE.get(cache_key)
+            if cached and (now - cached[0]) < _PLATFORM_SYNC_TTL_SEC:
+                return dict(cached[1])
 
     with db_cursor() as cur:
         # 先按 id 或 email 查找
@@ -152,6 +177,7 @@ def ensure_platform_user_synced(platform_user: dict[str, Any]) -> dict[str, Any]
         existing = cur.fetchone()
         if existing:
             if existing.get("status") == "disabled":
+                invalidate_platform_user_cache(uid)
                 raise AccountDisabledError("账号已被禁用，请联系系统管理员")
             # 若平台侧是 admin，同步提权并更新最近活跃时间
             new_role = "admin" if role == "admin" else (existing.get("role") or "user")
@@ -167,7 +193,12 @@ def ensure_platform_user_synced(platform_user: dict[str, Any]) -> dict[str, Any]
                 (new_role, display_name, existing["id"]),
             )
             row = cur.fetchone()
-            return _serialize_user_row(row)  # type: ignore[return-value]
+            out = _serialize_user_row(row)  # type: ignore[assignment]
+            assert out is not None
+            if _PLATFORM_SYNC_TTL_SEC > 0:
+                with _PLATFORM_SYNC_LOCK:
+                    _PLATFORM_SYNC_CACHE[cache_key] = (time.monotonic(), dict(out))
+            return out
 
         cur.execute(
             """
@@ -180,7 +211,12 @@ def ensure_platform_user_synced(platform_user: dict[str, Any]) -> dict[str, Any]
             (uid, email, "platform_sso", role, display_name),
         )
         row = cur.fetchone()
-    return _serialize_user_row(row)  # type: ignore[return-value]
+    out = _serialize_user_row(row)  # type: ignore[assignment]
+    assert out is not None
+    if _PLATFORM_SYNC_TTL_SEC > 0:
+        with _PLATFORM_SYNC_LOCK:
+            _PLATFORM_SYNC_CACHE[cache_key] = (time.monotonic(), dict(out))
+    return out
 
 
 def get_allowed_email_domains() -> list[str]:
@@ -343,6 +379,7 @@ def update_user_profile(
         row = cur.fetchone()
     if not row:
         raise AuthError("用户不存在")
+    invalidate_platform_user_cache(uid)
     out = _serialize_user_row(row)
     assert out is not None
     return out
@@ -462,6 +499,7 @@ def bootstrap_initial_admin() -> dict | None:
                     "UPDATE users SET role = 'admin', status = 'active', updated_at = now() WHERE id = %s",
                     (user["id"],),
                 )
+            invalidate_platform_user_cache(user["id"])
             user["role"] = "admin"
             user["status"] = "active"
             return user
