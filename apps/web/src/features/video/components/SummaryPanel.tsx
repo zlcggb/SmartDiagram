@@ -33,6 +33,17 @@ import { VideoMindmapCanvas, type VideoMindmapCanvasHandle } from './VideoMindma
 const PENDING_PUBLISH_STORAGE_KEY = 'vidgrab_pending_publish_after_login';
 const PENDING_PUBLISH_TTL_MS = 10 * 60 * 1000;
 
+let summaryMermaidSeq = 0;
+
+function renderMermaidFallback(slot: HTMLElement, src: string): void {
+  const pre = document.createElement('pre');
+  pre.className =
+    'w-full overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-3 text-left font-mono text-xs leading-relaxed text-slate-700 whitespace-pre-wrap';
+  pre.textContent = src;
+  slot.textContent = '';
+  slot.appendChild(pre);
+}
+
 function writePendingPublishTask(taskId: string): void {
   if (typeof window === 'undefined' || !taskId) return;
   try {
@@ -239,6 +250,7 @@ export const SummaryPanel: React.FC<SummaryPanelProps> = ({
   const mindmapCanvasRef = useRef<VideoMindmapCanvasHandle | null>(null);
   const partialScrollBoxRef = useRef<HTMLDivElement | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const summaryBodyRef = useRef<HTMLDivElement | null>(null);
 
   const result = summary.result;
   const isRunning = ['queued', 'transcribing', 'local_asr', 'analyzing_frames', 'summarizing'].includes(
@@ -507,6 +519,88 @@ export const SummaryPanel: React.FC<SummaryPanelProps> = ({
     if (!result?.summary) return '';
     return renderMarkdown(result.summary);
   }, [result?.summary]);
+
+  // 加载/流式输出结束后懒加载 Mermaid 并安全渲染研报中的架构图，语法异常时降级为纯文本 <pre>
+  useEffect(() => {
+    if (isRunning || isStreamingResult || !showResultTabs || activeTab !== 'summary' || !renderedSummaryHtml) {
+      return;
+    }
+    const root = summaryBodyRef.current;
+    if (!root) return;
+
+    const slots = Array.from(
+      root.querySelectorAll<HTMLElement>('.mermaid-render-slot[data-mermaid-source]'),
+    );
+    if (slots.length === 0) return;
+
+    let cancelled = false;
+    import('mermaid')
+      .then(async (mMod) => {
+        if (cancelled) return;
+        const mermaid = mMod.default;
+        mermaid.initialize({
+          startOnLoad: false,
+          theme: 'neutral',
+          securityLevel: 'strict',
+          fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif',
+        });
+
+        for (let i = 0; i < slots.length; i++) {
+          if (cancelled) return;
+          const slot = slots[i];
+          if (!slot.isConnected) continue;
+
+          const rawEncoded = slot.getAttribute('data-mermaid-source') || '';
+          if (!rawEncoded || slot.dataset.renderedSource === rawEncoded) continue;
+
+          let src = '';
+          try {
+            src = decodeURIComponent(rawEncoded);
+          } catch {
+            src = rawEncoded;
+          }
+
+          if (!src.trim()) {
+            renderMermaidFallback(slot, src);
+            slot.dataset.renderedSource = rawEncoded;
+            continue;
+          }
+
+          const id = `vidgrab-summary-mmd-${Date.now()}-${++summaryMermaidSeq}-${i}`;
+          try {
+            const { svg } = await mermaid.render(id, src);
+            if (cancelled || !slot.isConnected) return;
+            slot.innerHTML = svg;
+            slot.dataset.renderedSource = rawEncoded;
+          } catch {
+            document.getElementById(`d${id}`)?.remove();
+            if (cancelled || !slot.isConnected) return;
+            renderMermaidFallback(slot, src);
+            slot.dataset.renderedSource = rawEncoded;
+          }
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        for (const slot of slots) {
+          if (!slot.isConnected) continue;
+          const rawEncoded = slot.getAttribute('data-mermaid-source') || '';
+          if (!rawEncoded || slot.dataset.renderedSource === rawEncoded) continue;
+          let src = rawEncoded;
+          try {
+            src = decodeURIComponent(rawEncoded);
+          } catch {
+            // keep rawEncoded as plain text fallback
+          }
+          renderMermaidFallback(slot, src);
+          slot.dataset.renderedSource = rawEncoded;
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [renderedSummaryHtml, activeTab, isRunning, isStreamingResult, showResultTabs]);
 
   const handleRichTextClick = (e: React.MouseEvent<HTMLElement>) => {
     const target = e.target as HTMLElement | null;
@@ -1203,6 +1297,7 @@ export const SummaryPanel: React.FC<SummaryPanelProps> = ({
 
                   {renderedSummaryHtml ? (
                     <div
+                      ref={summaryBodyRef}
                       className="prose-report text-[14px] leading-relaxed text-slate-800"
                       onClick={handleRichTextClick}
                       dangerouslySetInnerHTML={{ __html: renderedSummaryHtml }}

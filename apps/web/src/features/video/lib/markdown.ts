@@ -17,16 +17,395 @@ function escapeHtml(str: string): string {
     .replace(/'/g, '&#39;');
 }
 
+const FLOW_ARROW_REGEX = /\s*(?:-->|==>|->|→|--＞|—>|⇒)\s*/;
+const ASCII_H_BORDER_RE = /^[+┌┐└┘├┤┬┴┼╔╗╚╝╠╣╦╩╬═─\-=]{6,}$/;
+const ASCII_BORDER_GLYPH_RE = /[+┌┐└┘├┤┬┴┼╔╗╚╝╠╣╦╩╬─═]/;
+const ASCII_PIPE_ROW_RE = /^[|│║].*[|│║]$/;
+const BOX_TITLE_BADGE_RE = /^(\d+[.、)）]|[①②③④⑤⑥⑦⑧⑨⑩]|[一二三四五六七八九十]+[、.．])\s*(.+)$/;
+const BOX_BULLET_PREFIX_RE = /^(?:[•·]\s*|-\s*(?!\d)|(?:\*\s+))/;
+
+/**
+ * 统计单行中未转义的 `**` 成对标记个数（避免把 `***`、`\**` 或已闭合反引号内的 `**` 误计数）
+ */
+function countUnescapedDoubleAsterisks(line: string): number {
+  let count = 0;
+  let i = 0;
+  while (i < line.length) {
+    if (line[i] === '\\') {
+      i += 2;
+      continue;
+    }
+    if (line[i] === '`') {
+      const closeIdx = line.indexOf('`', i + 1);
+      if (closeIdx !== -1) {
+        i = closeIdx + 1;
+        continue;
+      }
+    }
+    if (line[i] === '*') {
+      let run = 0;
+      while (i + run < line.length && line[i + run] === '*') {
+        run++;
+      }
+      if (run === 2) {
+        count += 1;
+      } else if (run >= 4 && run % 2 === 0) {
+        count += run / 2;
+      }
+      i += run;
+      continue;
+    }
+    i++;
+  }
+  return count;
+}
+
 /**
  * 流式输出自愈：若大模型正在打字机流式吐字，末尾可能存在未闭合的 ``` 或 **
  */
-function healStreamingMarkdown(md: string): string {
+export function healStreamingMarkdown(md: string): string {
   let out = md;
   const fenceMatches = out.match(/```/g);
-  if (fenceMatches && fenceMatches.length % 2 === 1) {
+  const hasUnclosedFence = Boolean(fenceMatches && fenceMatches.length % 2 === 1);
+  if (hasUnclosedFence) {
     out += '\n```';
+    return out;
   }
+
+  const lines = out.split(/\r?\n/);
+  let lastNonEmptyIdx = -1;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (lines[i].trim() !== '') {
+      lastNonEmptyIdx = i;
+      break;
+    }
+  }
+
+  if (lastNonEmptyIdx !== -1) {
+    const lastTrimmed = lines[lastNonEmptyIdx].trim();
+    const isHeading = /^#{1,6}(?:\s|$)/.test(lastTrimmed);
+    const isFenceLine = /^`{3,}/.test(lastTrimmed);
+    const isHr = /^(?:[-*_]\s*){3,}$/.test(lastTrimmed);
+    const isTableSep =
+      /^\|[\s\-:|]+\|$/.test(lastTrimmed) ||
+      /^[\s:]*-{2,}[\s:]*(?:\|[\s:]*-{2,}[\s:]*)+$/.test(lastTrimmed);
+
+    if (!isHeading && !isFenceLine && !isHr && !isTableSep) {
+      const doubleCount = countUnescapedDoubleAsterisks(lines[lastNonEmptyIdx]);
+      if (doubleCount % 2 === 1 && !lastTrimmed.endsWith('**')) {
+        lines[lastNonEmptyIdx] = `${lines[lastNonEmptyIdx].trimEnd()}**`;
+        out = lines.join('\n');
+      }
+    }
+  }
+
   return out;
+}
+
+function isSecondLineFlowSubtitle(firstLine: string, secondLine: string): boolean {
+  const firstLeft = firstLine.split(FLOW_ARROW_REGEX)[0]?.trim() ?? '';
+  const secondLeft = secondLine.split(FLOW_ARROW_REGEX)[0]?.trim() ?? '';
+  return /^[（(].*[）)]$/.test(secondLeft) && !/^[（(].*[）)]$/.test(firstLeft);
+}
+
+function splitBoxTitleBadge(rawTitle: string): { badge: string; title: string } {
+  const match = rawTitle.match(BOX_TITLE_BADGE_RE);
+  if (!match) return { badge: '', title: rawTitle };
+  const badge = match[1].replace(/[.、)）]$/, '').trim();
+  const title = match[2].trim();
+  return { badge, title };
+}
+
+function aggregateColumnBullets(colLines: string[]): string[] {
+  if (colLines.length === 0) return [];
+  const hasExplicitBullets = colLines.some((line) => BOX_BULLET_PREFIX_RE.test(line));
+  if (!hasExplicitBullets) {
+    return colLines;
+  }
+
+  const bullets: string[] = [];
+  for (const line of colLines) {
+    if (BOX_BULLET_PREFIX_RE.test(line)) {
+      const cleaned = line.replace(BOX_BULLET_PREFIX_RE, '').trim();
+      if (cleaned) bullets.push(cleaned);
+    } else if (bullets.length > 0) {
+      const prev = bullets[bullets.length - 1];
+      const needSpace = /[A-Za-z0-9]$/.test(prev) && /^[A-Za-z0-9]/.test(line);
+      bullets[bullets.length - 1] = needSpace ? `${prev} ${line}` : `${prev}${line}`;
+    } else {
+      bullets.push(line);
+    }
+  }
+  return bullets;
+}
+
+/**
+ * 将 ASCII/Unicode 字符框图升维为响应式多列卡片网格
+ */
+export function tryRenderAsciiBoxGrid(code: string): string | null {
+  const rawLines = code.split(/\r?\n/);
+  let hBorderCount = 0;
+  let pipeRowCount = 0;
+
+  const bands: string[][][] = [];
+  let currentBand: string[][] = [];
+
+  for (const rawLine of rawLines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+
+    if (ASCII_H_BORDER_RE.test(trimmed) && ASCII_BORDER_GLYPH_RE.test(trimmed)) {
+      hBorderCount += 1;
+      if (currentBand.length > 0) {
+        bands.push(currentBand);
+        currentBand = [];
+      }
+      continue;
+    }
+
+    if (ASCII_PIPE_ROW_RE.test(trimmed)) {
+      pipeRowCount += 1;
+      const cells = trimmed
+        .split(/[|│║]/)
+        .slice(1, -1)
+        .map((c) => c.trim());
+      if (cells.length > 0) {
+        currentBand.push(cells);
+      }
+    }
+  }
+  if (currentBand.length > 0) {
+    bands.push(currentBand);
+  }
+
+  if (hBorderCount < 2 || pipeRowCount < 2) {
+    return null;
+  }
+
+  const nonEmptyBands = bands
+    .map((band) => band.filter((row) => row.some((c) => c.length > 0)))
+    .filter((band) => band.length > 0);
+  if (nonEmptyBands.length === 0) return null;
+
+  let startIdx = 0;
+  let endIdx = nonEmptyBands.length;
+  let bannerTitle = '';
+  let footerLines: string[] = [];
+
+  if (nonEmptyBands[0].every((row) => row.length === 1)) {
+    bannerTitle = nonEmptyBands[0]
+      .map((row) => row[0])
+      .filter(Boolean)
+      .join(' ');
+    startIdx = 1;
+  }
+
+  if (endIdx - startIdx >= 2 && nonEmptyBands[endIdx - 1].every((row) => row.length === 1)) {
+    footerLines = nonEmptyBands[endIdx - 1].map((row) => row[0]).filter(Boolean);
+    endIdx -= 1;
+  }
+
+  const candidateBands = nonEmptyBands.slice(startIdx, endIdx);
+  if (candidateBands.length === 0) return null;
+
+  const colFreq = new Map<number, number>();
+  for (const band of candidateBands) {
+    for (const row of band) {
+      if (row.length >= 2) {
+        colFreq.set(row.length, (colFreq.get(row.length) ?? 0) + 1);
+      }
+    }
+  }
+
+  let colCount = 0;
+  let maxFreq = 0;
+  for (const [cols, freq] of colFreq.entries()) {
+    if (freq > maxFreq) {
+      maxFreq = freq;
+      colCount = cols;
+    }
+  }
+
+  if (colCount < 2 || colCount > 5) return null;
+
+  const gridBands = candidateBands.filter((band) => band.some((row) => row.length === colCount));
+  if (gridBands.length === 0) return null;
+
+  const headerBand = gridBands[0].filter((row) => row.length === colCount);
+  const bodyBands = gridBands
+    .slice(1)
+    .map((band) => band.filter((row) => row.length === colCount))
+    .filter((band) => band.length > 0);
+
+  const columns = Array.from({ length: colCount }, (_, colIdx) => {
+    const rawHeaderLines = headerBand.map((row) => row[colIdx] ?? '').filter(Boolean);
+    const rawMain = rawHeaderLines[0] ?? '';
+    const { badge, title } = splitBoxTitleBadge(rawMain);
+    let subtitle = '';
+    const bullets: string[] = [];
+
+    if (bodyBands.length === 0) {
+      const rest = rawHeaderLines.slice(1);
+      const firstBulletIdx = rest.findIndex((line) => BOX_BULLET_PREFIX_RE.test(line));
+      if (firstBulletIdx !== -1) {
+        subtitle = rest.slice(0, firstBulletIdx).join(' ');
+        bullets.push(...aggregateColumnBullets(rest.slice(firstBulletIdx)));
+      } else {
+        subtitle = rest.join(' ');
+      }
+    } else {
+      subtitle = rawHeaderLines.slice(1).join(' ');
+      for (const band of bodyBands) {
+        const colLines = band.map((row) => row[colIdx] ?? '').filter(Boolean);
+        bullets.push(...aggregateColumnBullets(colLines));
+      }
+    }
+
+    return { badge, title, subtitle, bullets };
+  });
+
+  const gridClass =
+    colCount === 3
+      ? 'grid grid-cols-1 gap-2.5 sm:grid-cols-3 sm:gap-3'
+      : 'grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3';
+
+  const bannerHtml = bannerTitle
+    ? `<div class="mb-3 flex items-center gap-2 border-b border-slate-200/70 pb-2.5">
+        <span class="inline-block h-2 w-2 shrink-0 rounded-full bg-[#0071e3]"></span>
+        <div class="text-[13px] font-bold tracking-tight text-slate-900 sm:text-[14px]">${parseInline(bannerTitle)}</div>
+      </div>`
+    : '';
+
+  const cardsHtml = columns
+    .map((col) => {
+      const badgeHtml = col.badge
+        ? `<span class="mt-0.5 inline-flex shrink-0 items-center justify-center rounded-md bg-[#0071e3]/10 px-1.5 py-0.5 text-[10.5px] font-bold text-[#0071e3]">${escapeHtml(col.badge)}</span>`
+        : '';
+      const subtitleHtml = col.subtitle
+        ? `<div class="mt-0.5 text-[11px] font-medium text-slate-400">${parseInline(col.subtitle)}</div>`
+        : '';
+      const bulletsHtml =
+        col.bullets.length > 0
+          ? `<ul class="space-y-1.5 text-[12px] leading-relaxed text-slate-700">${col.bullets
+              .map(
+                (b) =>
+                  `<li class="flex items-start gap-1.5"><span class="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-[#0071e3]/70"></span><span>${parseInline(b)}</span></li>`,
+              )
+              .join('')}</ul>`
+          : '';
+
+      return `<div class="flex flex-col rounded-xl border border-slate-200/80 bg-white p-3 shadow-2xs">
+        <div class="mb-2 border-b border-slate-100 pb-2">
+          <div class="flex items-start gap-1.5">
+            ${badgeHtml}
+            <div class="text-[13px] font-bold leading-snug text-slate-900">${parseInline(col.title)}</div>
+          </div>
+          ${subtitleHtml}
+        </div>
+        ${bulletsHtml}
+      </div>`;
+    })
+    .join('\n');
+
+  const footerHtml =
+    footerLines.length > 0
+      ? `<div class="mt-3 rounded-xl border border-slate-200/70 bg-slate-100/70 px-3 py-2 text-[11.5px] leading-relaxed text-slate-600">${footerLines
+          .map((l) => `<div>${parseInline(l)}</div>`)
+          .join('')}</div>`
+      : '';
+
+  return `<div class="not-prose my-4 rounded-2xl border border-slate-200/90 bg-gradient-to-br from-slate-50/90 via-white to-[#0071e3]/[0.03] p-3.5 shadow-2xs sm:p-4">
+    ${bannerHtml}
+    <div class="${gridClass}">${cardsHtml}</div>
+    ${footerHtml}
+  </div>`;
+}
+
+/**
+ * 识别 2~8 行纵向递进映射（每行单箭头 `左 --> 右 (补充说明)`）并渲染为纵向阶梯卡片列表
+ */
+export function tryRenderLadderFence(code: string): string | null {
+  const lines = code
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length < 2 || lines.length > 8) return null;
+
+  interface ParsedLadderRow {
+    isMapped: boolean;
+    raw: string;
+    badge: string;
+    topic: string;
+    mainResult: string;
+    note: string;
+  }
+
+  const parsedRows: ParsedLadderRow[] = lines.map((line) => {
+    const parts = line.split(FLOW_ARROW_REGEX).map((p) => p.trim());
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      return { isMapped: false, raw: line, badge: '', topic: '', mainResult: '', note: '' };
+    }
+
+    const leftUnwrapped = parts[0].replace(/^[[【](.*)[\]】]$/, '$1').trim();
+    const colonMatch = leftUnwrapped.match(/^([^:：]{1,20})[:：]\s*(.+)$/);
+    const badge = colonMatch ? colonMatch[1].trim() : '';
+    const topic = colonMatch ? colonMatch[2].trim() : leftUnwrapped;
+
+    const rightTrimmed = parts[1];
+    const trailingParenMatch = rightTrimmed.match(/^(.*?)\s*(?:\(([^()]+)\)|（([^（）]+)）)$/);
+    let mainResult = rightTrimmed;
+    let note = '';
+    if (trailingParenMatch && trailingParenMatch[1].trim()) {
+      mainResult = trailingParenMatch[1].trim();
+      note = (trailingParenMatch[2] ?? trailingParenMatch[3] ?? '').trim();
+    }
+
+    return { isMapped: true, raw: line, badge, topic, mainResult, note };
+  });
+
+  const mappedCount = parsedRows.filter((r) => r.isMapped).length;
+  if (mappedCount < 2 || mappedCount / lines.length < 0.75) {
+    return null;
+  }
+
+  if (lines.length === 2 && parsedRows[0].isMapped && parsedRows[1].isMapped && isSecondLineFlowSubtitle(lines[0], lines[1])) {
+    return null;
+  }
+
+  let stepIdx = 0;
+  const bodyHtml = parsedRows
+    .map((row, idx) => {
+      if (!row.isMapped) {
+        if (idx === 0) {
+          return `<div class="mb-1 flex items-center gap-2 px-1 text-[12px] font-bold text-slate-700"><span class="inline-block h-1.5 w-1.5 rounded-full bg-[#0071e3]"></span><span>${parseInline(row.raw)}</span></div>`;
+        }
+        return `<div class="px-1 pt-0.5 text-[11.5px] leading-relaxed text-slate-500">${parseInline(row.raw)}</div>`;
+      }
+
+      stepIdx += 1;
+      const badgeHtml = row.badge
+        ? `<span class="inline-flex shrink-0 items-center rounded-md bg-[#0071e3]/10 px-2 py-0.5 text-[11px] font-bold text-[#0071e3]">${escapeHtml(row.badge)}</span>`
+        : `<span class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0071e3]/10 text-[11px] font-bold text-[#0071e3]">${stepIdx}</span>`;
+
+      const noteHtml = row.note
+        ? `<div class="text-[12px] leading-snug text-slate-500 break-words sm:text-right">${parseInline(row.note)}</div>`
+        : '';
+
+      return `<div class="flex flex-col gap-1.5 rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5 shadow-2xs sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
+          ${badgeHtml}
+          <span class="text-[13px] font-semibold text-slate-800 break-words">${parseInline(row.topic)}</span>
+          <span class="font-bold text-[#0071e3]/70 select-none" aria-hidden="true">→</span>
+          <span class="rounded-md bg-amber-500/10 px-1.5 py-0.5 text-[13px] font-bold text-slate-900 break-words">${parseInline(row.mainResult)}</span>
+        </div>
+        ${noteHtml}
+      </div>`;
+    })
+    .join('\n');
+
+  return `<div class="not-prose my-4 space-y-2 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3 sm:p-4">
+    ${bodyHtml}
+  </div>`;
 }
 
 /**
@@ -35,7 +414,7 @@ function healStreamingMarkdown(md: string): string {
  * [阶段一：高频能见与心智锚定] -> [阶段二：制造震慑与格局建立] -> [阶段三：深度依赖与愧疚托举]
  * (让决策高层看到你) (让高层对你产生震撼) (让直属领导主动推你)
  */
-function tryRenderFlowFence(code: string): string | null {
+export function tryRenderFlowFence(code: string): string | null {
   const lines = code
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -43,29 +422,39 @@ function tryRenderFlowFence(code: string): string | null {
   if (lines.length === 0 || lines.length > 6) return null;
 
   const firstLine = lines[0];
-  const arrowRegex = /\s*(?:->|→|==>|--＞|—>|⇒)\s*/;
-  if (!arrowRegex.test(firstLine)) return null;
+  if (!FLOW_ARROW_REGEX.test(firstLine)) return null;
 
   const rawSteps = firstLine
-    .split(arrowRegex)
-    .map((s) => s.trim().replace(/^[\[【(（](.*?)[\]】)）]$/, '$1').trim())
+    .split(FLOW_ARROW_REGEX)
+    .map((s) => s.trim().replace(/^[[【(（](.*?)[\]】)）]$/, '$1').trim())
     .filter(Boolean);
 
   if (rawSteps.length < 2 || rawSteps.length > 6) return null;
+
+  // 若 2+ 行均为单箭头映射结构（左 -> 右），交由纵向阶梯解析器处理，避免被误拆为 2 步横排流程
+  if (lines.length >= 2 && rawSteps.length === 2 && FLOW_ARROW_REGEX.test(lines[1])) {
+    const mappedLineCount = lines.filter((line) => {
+      const parts = line.split(FLOW_ARROW_REGEX).map((p) => p.trim());
+      return parts.length === 2 && parts[0].length > 0 && parts[1].length > 0;
+    }).length;
+    if (mappedLineCount >= 2 && mappedLineCount / lines.length >= 0.75 && !isSecondLineFlowSubtitle(lines[0], lines[1])) {
+      return null;
+    }
+  }
 
   // 解析第二行的括号副标题注解，如：(让决策高层看到你) (让高层对你产生震撼) (让直属领导主动推你)
   let subLabels: string[] = [];
   if (lines.length >= 2) {
     const secondLine = lines[1];
-    const parenMatches = Array.from(secondLine.matchAll(/[（(\[【]([^）)\]】]+)[）)\]】]/g)).map((m) =>
+    const parenMatches = Array.from(secondLine.matchAll(/[（([【]([^）)\]】]+)[）)\]】]/g)).map((m) =>
       m[1].trim(),
     );
     if (parenMatches.length === rawSteps.length) {
       subLabels = parenMatches;
-    } else if (arrowRegex.test(secondLine)) {
+    } else if (FLOW_ARROW_REGEX.test(secondLine)) {
       const splitSubs = secondLine
-        .split(arrowRegex)
-        .map((s) => s.trim().replace(/^[（(\[【](.*?)[）)\]】]$/, '$1').trim());
+        .split(FLOW_ARROW_REGEX)
+        .map((s) => s.trim().replace(/^[（([【](.*?)[）)\]】]$/, '$1').trim());
       if (splitSubs.length === rawSteps.length) {
         subLabels = splitSubs;
       }
@@ -445,19 +834,40 @@ function tryRenderDataContractCard(code: string, lang: string): string | null {
   return null;
 }
 
+const INLINE_TIMESTAMP_CODE_RE =
+  /^\[?(\d{1,2}:\d{2}(?::\d{2})?)(?:\s*[-~～—]\s*(\d{1,2}:\d{2}(?::\d{2})?))?\]?$/;
+const BARE_TIMESTAMP_RE =
+  /\[(\d{1,2}:\d{2}(?::\d{2})?)(?:\s*[-~～—]\s*(\d{1,2}:\d{2}(?::\d{2})?))?\]/g;
+
+function buildTimestampPill(startStr: string, endStr?: string): string {
+  const parts = startStr.split(':').map(Number);
+  const rawSec =
+    parts.length === 3 ? parts[0] * 3600 + parts[1] * 60 + parts[2] : parts[0] * 60 + parts[1];
+  const sec = Number.isFinite(rawSec) ? Math.floor(rawSec) : 0;
+  const safeStart = escapeHtml(startStr);
+  const safeEnd = endStr ? escapeHtml(endStr) : '';
+  const label = safeEnd ? `${safeStart}-${safeEnd}` : safeStart;
+  return `<button type="button" class="timestamp-pill" data-seek-seconds="${sec}" title="点击跳转至视频 ${safeStart}">▶ ${label}</button>`;
+}
+
 /**
  * 行内富文本解析（支持代码、链接、粗体、单星号概念高亮、删除线、时间戳药丸）
  */
 export function parseInline(text: string): string {
   if (!text) return '';
 
-  // 1. 先保护行内代码 `code`，避免代码内部符号被当成星号或时间戳解析
+  // 1. 先保护行内代码 `code`，抢救反引号包裹的时间戳并避免代码内部符号被二次解析
   const codeTokens: string[] = [];
-  let working = String(text).replace(/`([^`]+)`/g, (_m, inner: string) => {
+  const working = String(text).replace(/`([^`]+)`/g, (_m, inner: string) => {
     const idx = codeTokens.length;
-    codeTokens.push(
-      `<code class="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[12.5px] font-medium text-[#0071e3]">${escapeHtml(inner)}</code>`,
-    );
+    const tsMatch = inner.trim().match(INLINE_TIMESTAMP_CODE_RE);
+    if (tsMatch) {
+      codeTokens.push(buildTimestampPill(tsMatch[1], tsMatch[2]));
+    } else {
+      codeTokens.push(
+        `<code class="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[12.5px] font-medium text-[#0071e3]">${escapeHtml(inner)}</code>`,
+      );
+    }
     return `@@INLINE_CODE_${idx}@@`;
   });
 
@@ -465,15 +875,8 @@ export function parseInline(text: string): string {
   let s = escapeHtml(working);
 
   // 3. 时间戳引用 [mm:ss] 或 [mm:ss-mm:ss] 或 [hh:mm:ss] -> 可点击跳转药丸
-  s = s.replace(
-    /\[(\d{1,2}:\d{2}(?::\d{2})?)(?:\s*[-~～—]\s*(\d{1,2}:\d{2}(?::\d{2})?))?\]/g,
-    (_match, startStr: string, endStr?: string) => {
-      const parts = startStr.split(':').map(Number);
-      const sec =
-        parts.length === 3 ? parts[0] * 3600 + parts[1] * 60 + parts[2] : parts[0] * 60 + parts[1];
-      const label = endStr ? `${startStr}-${endStr}` : startStr;
-      return `<button type="button" class="timestamp-pill" data-seek-seconds="${sec}" title="点击跳转至视频 ${startStr}">▶ ${label}</button>`;
-    },
+  s = s.replace(BARE_TIMESTAMP_RE, (_match, startStr: string, endStr?: string) =>
+    buildTimestampPill(startStr, endStr),
   );
 
   // 4. Markdown 链接 [text](https://...)
@@ -492,15 +895,32 @@ export function parseInline(text: string): string {
   s = s.replace(/\*\*([\s\S]+?)\*\*/g, '<strong class="font-semibold text-slate-900">$1</strong>');
   s = s.replace(/__([^_]+?)__/g, '<strong class="font-semibold text-slate-900">$1</strong>');
 
-  // 7. 单星号 *text*（中文大模型常用于 *话术示范*、*免打扰*、*背锅与担当* 等核心概念强调）
+  // 7. 单星号 *text*（蓝色引导标签 / 长引文斜体 / 短概念荧光重点词）
   s = s.replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, (_m, prefix: string, inner: string) => {
     const trimmedInner = inner.trim();
     if (!trimmedInner) return _m;
+    const plainForCheck = trimmedInner
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>');
+
     // 若是「话术示范」「案例示范」「核心公式」「避坑指南」等引导标签，渲染为精致胶囊徽章
-    if (/^(话术示范|案例示范|反面示范|标准话术|核心公式|关键动作|避坑指南|底层逻辑|破局点)$/.test(trimmedInner)) {
+    if (/^(话术示范|案例示范|反面示范|标准话术|核心公式|关键动作|避坑指南|底层逻辑|破局点)$/.test(plainForCheck)) {
       return `${prefix}<span class="mr-1 inline-flex items-center rounded-md bg-[#0071e3]/12 px-2 py-0.5 text-[12px] font-bold text-[#0071e3]">💬 ${trimmedInner}</span>`;
     }
-    // 普通单星号重点概念：渲染为柔和荧光重点词（比斜体在中文下清晰得多）
+
+    // 长句、引语或英文短句引文：渲染为清爽斜体引文，避免整段荧光底纹糊成一片
+    if (
+      plainForCheck.length > 18 ||
+      /["'“”‘’]/.test(plainForCheck) ||
+      /(?:[A-Za-z]{2,}\s+){2,}[A-Za-z]{2,}/.test(plainForCheck)
+    ) {
+      return `${prefix}<em class="italic text-slate-700">${trimmedInner}</em>`;
+    }
+
+    // 短概念重点词：维持柔和荧光重点词样式
     return `${prefix}<span class="rounded bg-amber-500/10 px-1 py-0.5 font-medium text-slate-900 decoration-amber-500/50">${trimmedInner}</span>`;
   });
 
@@ -596,11 +1016,25 @@ export function renderMarkdown(md: string): string {
         return `\n@@RAW_BLOCK_${idx}@@\n`;
       }
 
-      // (c) 智能检测是否为「阶段一 -> 阶段二 -> 阶段三」递进流程图框
+      // (c) 智能检测：1) ASCII/Unicode 框图网格；2) 横排流程卡片；3) 纵向递进阶梯映射
+      const boxGridHtml = tryRenderAsciiBoxGrid(trimmed);
+      if (boxGridHtml) {
+        const idx = rawBlocks.length;
+        rawBlocks.push(boxGridHtml);
+        return `\n@@RAW_BLOCK_${idx}@@\n`;
+      }
+
       const flowHtml = tryRenderFlowFence(trimmed);
       if (flowHtml) {
         const idx = rawBlocks.length;
         rawBlocks.push(flowHtml);
+        return `\n@@RAW_BLOCK_${idx}@@\n`;
+      }
+
+      const ladderHtml = tryRenderLadderFence(trimmed);
+      if (ladderHtml) {
+        const idx = rawBlocks.length;
+        rawBlocks.push(ladderHtml);
         return `\n@@RAW_BLOCK_${idx}@@\n`;
       }
 
@@ -619,10 +1053,18 @@ export function renderMarkdown(md: string): string {
         return `\n@@RAW_BLOCK_${idx}@@\n`;
       }
 
-      // (f) 无语言标识的研报框架总结框：渲染为精致浅色圆角卡片
+      // (f) 无语言标识的研报框架总结框：含对齐框线特征时保留等宽排版，普通文本框延续自适应换行
+      const hasBoxChars = /[+|│┌┐└┘├┤┬┴┼║═]/.test(trimmed);
+      const alignedLineCount = trimmed
+        .split(/\r?\n/)
+        .filter((l) => /\S {2,}\S/.test(l)).length;
+      const preClass =
+        hasBoxChars || alignedLineCount >= 2
+          ? 'whitespace-pre font-mono text-[12px] leading-relaxed'
+          : 'whitespace-pre-wrap font-sans';
       const idx = rawBlocks.length;
       rawBlocks.push(
-        `<div class="my-3.5 overflow-x-auto rounded-2xl border border-slate-200/80 bg-slate-50/90 px-4 py-3 text-[13px] leading-relaxed text-slate-800 shadow-2xs"><pre class="whitespace-pre-wrap font-sans">${parseInline(trimmed)}</pre></div>`,
+        `<div class="my-3.5 overflow-x-auto rounded-2xl border border-slate-200/80 bg-slate-50/90 px-4 py-3 text-[13px] leading-relaxed text-slate-800 shadow-2xs"><pre class="${preClass}">${parseInline(trimmed)}</pre></div>`,
       );
       return `\n@@RAW_BLOCK_${idx}@@\n`;
     })
