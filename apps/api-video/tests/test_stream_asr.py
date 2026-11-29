@@ -1,8 +1,9 @@
-"""方案 A 流式 HTTP Range 并发抽音、边切边识别与鉴权缓存测试。"""
+"""单路满速渐进切片流式 ASR、抖音择小流与鉴权缓存测试。"""
 from __future__ import annotations
 
 import os
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -25,24 +26,59 @@ from summary_tasks import (
 
 
 class StreamAsrPipelineTests(unittest.TestCase):
-    def test_transcribe_stream_url_pipelines_chunks_and_cleans_temp_files(self):
+    def test_progressive_stream_plan_short_long_and_tail_merge(self):
+        # 短视频（<= 20 + 8 秒）：单段直出
+        with patch.object(cloud_asr, "_chunk_seconds", return_value=75):
+            self.assertEqual(
+                cloud_asr._build_progressive_stream_plan(25.0, first_sec=20.0, chunk_sec=45.0),
+                [(0, 0.0, 25.0)],
+            )
+            # 160s -> 0..20, 20..65, 65..110, 110..160（剩余 5s < 8s 自动并入最后一段）
+            self.assertEqual(
+                cloud_asr._build_progressive_stream_plan(160.0, first_sec=20.0, chunk_sec=45.0),
+                [
+                    (0, 0.0, 20.0),
+                    (1, 20.0, 65.0),
+                    (2, 65.0, 110.0),
+                    (3, 110.0, 160.0),
+                ],
+            )
+            # 120s -> 0..20, 20..65, 65..110, 110..120（剩 10s >= 8s 独立成段）
+            self.assertEqual(
+                cloud_asr._build_progressive_stream_plan(120.0, first_sec=20.0, chunk_sec=45.0),
+                [
+                    (0, 0.0, 20.0),
+                    (1, 20.0, 65.0),
+                    (2, 65.0, 110.0),
+                    (3, 110.0, 120.0),
+                ],
+            )
+
+    def test_transcribe_stream_url_pipelines_segments_and_cleans_temp_dir(self):
         work_id = "test_stream_ok"
+        seg_dir = Path(cloud_asr.DOWNLOAD_DIR) / f"asr_stream_{work_id}"
         created_files: list[str] = []
-        partial_updates: list[tuple[int, int]] = []
+        partial_updates: list[tuple[int, int, str]] = []
         extract_updates: list[tuple[int, int]] = []
         progress_updates: list[tuple[int, int]] = []
 
-        def fake_extract(final_url, out, *, start, duration, headers_str, timeout=60):
-            # 故意让后面的分片稍早或并发完成，验证按时间序重组和线程安全
-            if start == 0:
-                time.sleep(0.03)
-            with open(out, "wb") as f:
-                f.write(b"ID3FAKE_MP3")
-            created_files.append(out)
+        def fake_iter_segments(final_url, s_dir, plan, *, headers_str, work_id, stop_event, stall_timeout=90.0):
+            os.makedirs(s_dir, exist_ok=True)
+            for idx, _, _ in plan:
+                if stop_event.is_set():
+                    return
+                p = os.path.join(s_dir, f"seg_{idx:03d}.mp3")
+                with open(p, "wb") as f:
+                    f.write(b"ID3" + b"\x00" * 512)
+                created_files.append(p)
+                yield idx, p
 
         def fake_transcribe_file(path, topic_context=None):
             self.assertTrue(os.path.isfile(path))
             idx = int(Path(path).stem.rsplit("_", 1)[-1])
+            # 模拟第 0 片与第 1 片耗时差异
+            if idx == 0:
+                time.sleep(0.03)
             return f"这是第{idx}段内容。"
 
         with (
@@ -52,7 +88,7 @@ class StreamAsrPipelineTests(unittest.TestCase):
                 return_value=("https://cdn.example.com/v.mp4", 10_000_000, True),
             ),
             patch.object(cloud_asr, "_chunk_seconds", return_value=75),
-            patch.object(cloud_asr, "_extract_stream_mp3_chunk", side_effect=fake_extract),
+            patch.object(cloud_asr, "_iter_stream_mp3_segments", side_effect=fake_iter_segments),
             patch.object(cloud_asr, "_transcribe_file", side_effect=fake_transcribe_file),
             patch.object(cloud_asr, "ensure_not_cancelled"),
         ):
@@ -62,31 +98,65 @@ class StreamAsrPipelineTests(unittest.TestCase):
                 duration=160.0,
                 headers={"Referer": "https://www.douyin.com/"},
                 progress=lambda d, t: progress_updates.append((d, t)),
-                on_chunk_done=lambda idx, _s, all_s: partial_updates.append((idx, len(all_s))),
+                on_chunk_done=lambda idx, _s, all_s: partial_updates.append(
+                    (idx, len(all_s), all_s[0]["text"] if all_s else "")
+                ),
                 on_extract_progress=lambda d, t: extract_updates.append((d, t)),
             )
 
-        self.assertEqual(len(segs), 3)
-        self.assertEqual([s["text"] for s in segs], ["这是第0段内容。", "这是第1段内容。", "这是第2段内容。"])
+        self.assertEqual(len(segs), 4)
+        self.assertEqual(
+            [s["text"] for s in segs],
+            ["这是第0段内容。", "这是第1段内容。", "这是第2段内容。", "这是第3段内容。"],
+        )
         self.assertEqual(segs[0]["start"], 0.0)
         self.assertEqual(segs[-1]["end"], 160.0)
-        self.assertEqual(len(extract_updates), 3)
-        self.assertEqual(len(progress_updates), 3)
-        self.assertEqual(progress_updates[-1], (3, 3))
-        self.assertEqual(len(partial_updates), 3)
+        self.assertEqual(len(extract_updates), 4)
+        self.assertEqual(len(progress_updates), 4)
+        self.assertEqual(progress_updates[-1], (4, 4))
+        self.assertEqual(len(partial_updates), 4)
         for p in created_files:
             self.assertFalse(os.path.exists(p), f"临时分片未清理: {p}")
+        self.assertFalse(seg_dir.exists(), f"临时目录未清理: {seg_dir}")
 
-    def test_transcribe_stream_url_rejects_non_range_upstream(self):
+    def test_transcribe_stream_url_allows_non_range_but_fails_on_probe_http_error(self):
+        work_id = "test_no_range_still_streams"
+
+        def fake_iter_segments(final_url, s_dir, plan, **kwargs):
+            os.makedirs(s_dir, exist_ok=True)
+            p = os.path.join(s_dir, "seg_000.mp3")
+            with open(p, "wb") as f:
+                f.write(b"ID3" + b"\x00" * 512)
+            yield 0, p
+
+        # supports_range=False 时单路顺序流式依然可用
+        with (
+            patch.object(
+                cloud_asr,
+                "probe_range_stream",
+                return_value=("https://cdn.example.com/v.mp4", 1_000_000, False),
+            ),
+            patch.object(cloud_asr, "_iter_stream_mp3_segments", side_effect=fake_iter_segments),
+            patch.object(cloud_asr, "_transcribe_file", return_value="顺序流式成功。"),
+            patch.object(cloud_asr, "ensure_not_cancelled"),
+        ):
+            segs = cloud_asr.transcribe_stream_url(
+                "https://cdn.example.com/v.mp4",
+                work_id,
+                duration=20.0,
+            )
+        self.assertEqual([s["text"] for s in segs], ["顺序流式成功。"])
+
+        # 探活报 HTTP 403/异常时才抛 StreamRangeUnsupported
         with patch.object(
             cloud_asr,
             "probe_range_stream",
-            return_value=("https://cdn.example.com/v.mp4", 10_000_000, False),
+            side_effect=cloud_asr.StreamRangeUnsupported("流探活 HTTP 403"),
         ):
             with self.assertRaises(cloud_asr.StreamRangeUnsupported):
                 cloud_asr.transcribe_stream_url(
                     "https://cdn.example.com/v.mp4",
-                    "test_no_range",
+                    "test_probe_403",
                     duration=120.0,
                 )
 
@@ -94,11 +164,23 @@ class StreamAsrPipelineTests(unittest.TestCase):
         work_id = "test_stream_cancel"
         create_summary_task(work_id)
         request_summary_cancel(work_id)
+        seg_dir = Path(cloud_asr.DOWNLOAD_DIR) / f"asr_stream_{work_id}"
 
-        with patch.object(
-            cloud_asr,
-            "probe_range_stream",
-            return_value=("https://cdn.example.com/v.mp4", 10_000_000, True),
+        def fake_iter_cancelled(final_url, s_dir, plan, *, work_id, **kwargs):
+            os.makedirs(s_dir, exist_ok=True)
+            p = os.path.join(s_dir, "seg_000.mp3")
+            with open(p, "wb") as f:
+                f.write(b"ID3" + b"\x00" * 512)
+            cloud_asr.ensure_not_cancelled(work_id)
+            yield 0, p
+
+        with (
+            patch.object(
+                cloud_asr,
+                "probe_range_stream",
+                return_value=("https://cdn.example.com/v.mp4", 10_000_000, True),
+            ),
+            patch.object(cloud_asr, "_iter_stream_mp3_segments", side_effect=fake_iter_cancelled),
         ):
             with self.assertRaises(SummaryCancelledError):
                 cloud_asr.transcribe_stream_url(
@@ -107,8 +189,37 @@ class StreamAsrPipelineTests(unittest.TestCase):
                     duration=150.0,
                 )
 
-        leftovers = list(Path(cloud_asr.DOWNLOAD_DIR).glob(f"asr_stream_{work_id}_*.mp3"))
-        self.assertEqual(leftovers, [])
+        self.assertFalse(seg_dir.exists(), f"取消后临时目录未清理: {seg_dir}")
+
+    def test_resolve_douyin_asr_stream_url_picks_smaller_only(self):
+        base = "https://aweme.snssdk.com/aweme/v1/play/?video_id=abc&ratio=720p&line=0"
+
+        def fake_probe_540_smaller(url, headers=None, timeout=10):
+            if "ratio=540p" in url:
+                return ("https://cdn/540.mp4", 80_000_000, True)
+            return ("https://cdn/720.mp4", 112_000_000, True)
+
+        with patch.object(cloud_asr, "probe_range_stream", side_effect=fake_probe_540_smaller):
+            picked, probed = transcript._resolve_douyin_asr_stream_url(base)
+        self.assertEqual(picked, "https://cdn/540.mp4")
+        self.assertTrue(probed)
+
+        # 若 540p 体积反而更大（如某些抖音视频 fallback 原画），必须坚持原链
+        def fake_probe_540_larger(url, headers=None, timeout=10):
+            if "ratio=540p" in url:
+                return ("https://cdn/540_big.mp4", 150_000_000, True)
+            return ("https://cdn/720.mp4", 112_000_000, True)
+
+        with patch.object(cloud_asr, "probe_range_stream", side_effect=fake_probe_540_larger):
+            picked, probed = transcript._resolve_douyin_asr_stream_url(base)
+        self.assertEqual(picked, "https://cdn/720.mp4")
+        self.assertTrue(probed)
+
+        # 无高码率 ratio 参数时不做多余并发探活
+        plain = "https://cdn.example.com/video.mp4"
+        picked, probed = transcript._resolve_douyin_asr_stream_url(plain)
+        self.assertEqual(picked, plain)
+        self.assertFalse(probed)
 
     def test_get_transcript_falls_back_to_chunked_download_with_progress(self):
         douyin_payload = {
@@ -165,6 +276,94 @@ class StreamAsrPipelineTests(unittest.TestCase):
             any(msg and "50%" in msg and "2.0 MB/s" in msg for _, _, msg in progress_events),
             f"未上报下载进度: {progress_events}",
         )
+
+    def test_iter_stream_mp3_segments_yields_completed_segments_progressively(self):
+        with tempfile.TemporaryDirectory() as td:
+            plan = [(0, 0.0, 20.0), (1, 20.0, 65.0), (2, 65.0, 90.0)]
+            stop_event = threading.Event()
+            captured_cmds: list[list[str]] = []
+
+            class FakeProc:
+                def __init__(self, cmd):
+                    captured_cmds.append(cmd)
+                    self._ticks = 0
+                    self.returncode = None
+                    self.stderr = self
+
+                def poll(self):
+                    self._ticks += 1
+                    if self._ticks == 1:
+                        Path(td, "seg_000.mp3").write_bytes(b"A" * 400)
+                        Path(td, "seg_001.mp3").write_bytes(b"B" * 400)
+                    elif self._ticks == 2:
+                        Path(td, "seg_002.mp3").write_bytes(b"C" * 400)
+                    elif self._ticks >= 3:
+                        self.returncode = 0
+                        return 0
+                    return None
+
+                def terminate(self):
+                    self.returncode = 0
+
+                def kill(self):
+                    self.returncode = 0
+
+                def wait(self, timeout=None):
+                    return 0
+
+                def read(self):
+                    return b""
+
+                def close(self):
+                    pass
+
+            with (
+                patch.object(cloud_asr.subprocess, "Popen", side_effect=lambda cmd, **_kw: FakeProc(cmd)),
+                patch.object(cloud_asr, "ensure_not_cancelled"),
+                patch.object(cloud_asr.time, "sleep"),
+            ):
+                emitted = list(
+                    cloud_asr._iter_stream_mp3_segments(
+                        "https://cdn.example.com/v.mp4",
+                        td,
+                        plan,
+                        headers_str="Referer: https://www.douyin.com/\r\n",
+                        work_id="test_iter",
+                        stop_event=stop_event,
+                    )
+                )
+
+            self.assertEqual([idx for idx, _ in emitted], [0, 1, 2])
+            self.assertIn("-segment_times", captured_cmds[0])
+            idx_st = captured_cmds[0].index("-segment_times")
+            self.assertEqual(captured_cmds[0][idx_st + 1], "20.000,65.000")
+
+    def test_get_transcript_bilibili_streams_dash_audio(self):
+        bili_payload = {
+            "bvid": "BV1xx411c7mD",
+            "title": "B站音频流测试",
+            "duration": 180.0,
+            "audio_url": "https://bili.cdn/audio.m4s",
+            "audio_urls": ["https://bili.cdn/audio.m4s"],
+        }
+        with (
+            patch.object(transcript, "fetch_bilibili_subtitles", return_value=None),
+            patch.object(transcript, "_bili_api_get", return_value={"title": "B站音频流测试"}),
+            patch.object(transcript, "extract_bilibili", return_value=bili_payload),
+            patch("tasks.find_existing_video_file", return_value=None),
+            patch("tasks.wait_for_existing_download", return_value=None),
+            patch("cloud_asr.is_cloud_asr_available", return_value=True),
+            patch("cloud_asr.transcribe_stream_url", return_value=[{"start": 0.0, "end": 4.0, "text": "B站流式识别成功"}]) as mock_stream,
+            patch.object(transcript, "_enrich_with_vision", side_effect=lambda res, **_kw: res),
+        ):
+            out = transcript.get_transcript(
+                "https://www.bilibili.com/video/BV1xx411c7mD",
+                None,
+                "work_bili_stream",
+            )
+        self.assertEqual(out["source"], "cloud_asr")
+        self.assertEqual(mock_stream.call_args.args[0], "https://bili.cdn/audio.m4s")
+        self.assertFalse(mock_stream.call_args.kwargs["skip_probe"])
 
 
 class AuthSyncCacheAndContextReuseTests(unittest.TestCase):

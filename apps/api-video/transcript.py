@@ -699,6 +699,48 @@ def fetch_bilibili_subtitles(url: str, browser: str | None) -> list | None:
     return repair_segments_list(segments) or None
 
 
+def _resolve_douyin_asr_stream_url(play_url: str) -> tuple[str, bool]:
+    """仅用于 ASR 抽音时并发对比原链与 ratio=540p，体积更小才选用（不改写预览/下载链接）。"""
+    if not play_url or not re.search(r"(?i)ratio=(?:720p|1080p|2k|4k)\b", play_url):
+        return play_url, False
+
+    from concurrent.futures import ThreadPoolExecutor
+    from cloud_asr import probe_range_stream
+
+    url_540 = re.sub(r"(?i)ratio=[^&]+", "ratio=540p", play_url)
+    if url_540 == play_url:
+        return play_url, False
+
+    def _probe(u: str):
+        return probe_range_stream(u, DOUYIN_HEADERS, timeout=10)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fut_orig = pool.submit(_probe, play_url)
+        fut_540 = pool.submit(_probe, url_540)
+        orig_res = None
+        res_540 = None
+        try:
+            orig_res = fut_orig.result()
+        except Exception:
+            orig_res = None
+        try:
+            res_540 = fut_540.result()
+        except Exception:
+            res_540 = None
+
+    if orig_res and res_540:
+        orig_final, orig_size, _ = orig_res
+        final_540, size_540, _ = res_540
+        if 0 < size_540 < orig_size:
+            return final_540, True
+        return orig_final, True
+    if orig_res:
+        return orig_res[0], True
+    if res_540:
+        return res_540[0], True
+    return play_url, False
+
+
 def _run_cloud_asr_on_stream(
     stream_url: str,
     work_id: str,
@@ -707,8 +749,9 @@ def _run_cloud_asr_on_stream(
     duration: float,
     headers: dict | None = None,
     topic_context: str | None = None,
+    skip_probe: bool = False,
 ) -> list:
-    """免全量落盘：并发 HTTP Range 抽音 + 边切边转写。"""
+    """免全量落盘：单路满速渐进抽音 + 边切边并发云端转写。"""
     from cloud_asr import transcribe_stream_url
 
     has_asr_chunk = [False]
@@ -723,14 +766,14 @@ def _run_cloud_asr_on_stream(
                 else:
                     progress(stage, percent)
 
-    _p("transcribing", 12, "正在并发分段提取音轨并实时语音识别…")
+    _p("transcribing", 12, "正在连接音轨流并极速提取首段音频…")
 
     def _extract_prog(done: int, total: int):
         if not has_asr_chunk[0]:
             _p(
                 "transcribing",
                 12 + int(16 * done / max(total, 1)),
-                f"正在并发提取音频分片 ({done}/{total})…",
+                f"已提取第 {done}/{total} 段音轨，正在并发语音识别…",
             )
 
     def _cloud_prog(done: int, total: int):
@@ -763,6 +806,7 @@ def _run_cloud_asr_on_stream(
         topic_context=topic_context,
         on_chunk_done=_on_chunk_done,
         on_extract_progress=_extract_prog,
+        skip_probe=skip_probe,
     )
 
 
@@ -875,7 +919,7 @@ def get_transcript(
             if wav:
                 _safe_remove(wav)
 
-    # 2.5) 对音画合流平台优先走免落地并发 HTTP Range 流式抽音 + 边切边识别
+    # 2.5) 对音画合流及独立音频流平台优先走免落地单路满速渐进切片 + 边切边识别
     from cloud_asr import ASR_MODE, StreamRangeUnsupported, is_cloud_asr_available
     from summary_tasks import SummaryCancelledError
 
@@ -883,13 +927,27 @@ def get_transcript(
         stream_url = None
         stream_duration = 0.0
         stream_headers = None
+        skip_probe = False
         try:
             if is_douyin_url(url):
                 if not (douyin_data and douyin_data.get("play_url")):
                     douyin_data = extract_douyin(url)
-                stream_url = douyin_data.get("play_url")
+                raw_play_url = douyin_data.get("play_url")
                 stream_duration = float(douyin_data.get("duration") or 0)
                 stream_headers = DOUYIN_HEADERS
+                if raw_play_url and stream_duration > 0:
+                    stream_url, skip_probe = _resolve_douyin_asr_stream_url(raw_play_url)
+                else:
+                    stream_url = raw_play_url
+            elif is_bilibili_url(url):
+                bdata = extract_bilibili(url, browser=browser)
+                audio_urls = list(bdata.get("audio_urls") or [])
+                if not audio_urls and bdata.get("audio_url"):
+                    audio_urls = [bdata["audio_url"]]
+                if audio_urls:
+                    stream_url = audio_urls[0]
+                    stream_duration = float(bdata.get("duration") or 0)
+                    stream_headers = BILIBILI_HEADERS
             elif is_xhs_url(url):
                 if not xhs_data:
                     xhs_data = extract_xiaohongshu(url, browser=browser)
@@ -914,6 +972,7 @@ def get_transcript(
                     duration=stream_duration,
                     headers=stream_headers,
                     topic_context=topic_context,
+                    skip_probe=skip_probe,
                 )
                 if stream_segments:
                     return _enrich_with_vision(

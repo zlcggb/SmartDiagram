@@ -6,6 +6,7 @@ import base64
 import logging
 import os
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -26,6 +27,8 @@ ASR_MAX_MB = int(os.environ.get("ASR_MAX_MB", "45"))
 ASR_MODE = os.environ.get("ASR_MODE", "auto").strip().lower()
 ASR_PARALLEL = max(1, int(os.environ.get("ASR_PARALLEL", "6")))
 ASR_STREAM_FETCH_PARALLEL = max(1, int(os.environ.get("ASR_STREAM_FETCH_PARALLEL", "6")))
+ASR_STREAM_FIRST_SECONDS = max(10, int(os.environ.get("ASR_STREAM_FIRST_SECONDS", "20")))
+ASR_STREAM_CHUNK_SECONDS = max(15, int(os.environ.get("ASR_STREAM_CHUNK_SECONDS", "45")))
 ASR_RETRIES = max(1, int(os.environ.get("ASR_RETRIES", "2")))
 
 
@@ -598,6 +601,169 @@ def _extract_stream_mp3_chunk(
     raise last_err or StreamRangeUnsupported("ffmpeg 流抽音失败")
 
 
+def _build_progressive_stream_plan(
+    duration: float,
+    *,
+    first_sec: float | None = None,
+    chunk_sec: float | None = None,
+) -> list[tuple[int, float, float]]:
+    """构建首片 20s 破冰、后续 45s 的渐进切分时间窗计划（< 8s 尾片自动合并）。"""
+    if not duration or duration <= 0:
+        return []
+    total_dur = float(duration)
+    effective_chunk = min(float(chunk_sec or ASR_STREAM_CHUNK_SECONDS), float(_chunk_seconds()))
+    effective_first = min(float(first_sec or ASR_STREAM_FIRST_SECONDS), effective_chunk)
+
+    if total_dur <= effective_first + 8.0:
+        return [(0, 0.0, total_dur)]
+
+    plan: list[tuple[int, float, float]] = [(0, 0.0, effective_first)]
+    start = effective_first
+    idx = 1
+    while start < total_dur - 0.01:
+        end = min(total_dur, start + effective_chunk)
+        if (total_dur - end) < 8.0:
+            end = total_dur
+        plan.append((idx, start, end))
+        start = end
+        idx += 1
+    return plan
+
+
+def _terminate_process(proc: subprocess.Popen) -> None:
+    if proc.poll() is not None:
+        return
+    try:
+        proc.terminate()
+        proc.wait(timeout=3)
+    except Exception:
+        try:
+            proc.kill()
+            proc.wait(timeout=2)
+        except Exception:
+            pass
+
+
+def _iter_stream_mp3_segments(
+    final_url: str,
+    seg_dir: str,
+    plan: list[tuple[int, float, float]],
+    *,
+    headers_str: str,
+    work_id: str,
+    stop_event: threading.Event,
+    stall_timeout: float = 90.0,
+):
+    """使用单路 ffmpeg -f segment 独占满速边拉流边切分 48k MP3，分片一就绪立即 yield。"""
+    os.makedirs(seg_dir, exist_ok=True)
+    cmd = [_ffmpeg_bin(), "-y", "-nostdin", "-loglevel", "error"]
+    if final_url.lower().startswith(("http://", "https://")):
+        cmd.extend(
+            ["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "3"]
+        )
+    if headers_str:
+        cmd.extend(["-headers", headers_str])
+    cmd.extend(["-i", final_url, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k"])
+
+    if len(plan) == 1:
+        cmd.append(os.path.join(seg_dir, "seg_000.mp3"))
+    else:
+        split_times = ",".join(f"{end:.3f}" for _, _, end in plan[:-1])
+        cmd.extend(
+            [
+                "-f",
+                "segment",
+                "-segment_times",
+                split_times,
+                "-reset_timestamps",
+                "1",
+                os.path.join(seg_dir, "seg_%03d.mp3"),
+            ]
+        )
+
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    yielded: set[str] = set()
+    last_activity = time.monotonic()
+    last_size_sum = 0
+
+    def _list_seg_files() -> list[str]:
+        try:
+            return sorted(
+                fn for fn in os.listdir(seg_dir) if fn.startswith("seg_") and fn.endswith(".mp3")
+            )
+        except OSError:
+            return []
+
+    def _parse_idx(fn: str, fallback: int) -> int:
+        try:
+            return int(fn[4:-4])
+        except ValueError:
+            return fallback
+
+    try:
+        while proc.poll() is None:
+            if stop_event.is_set():
+                return
+            ensure_not_cancelled(work_id)
+
+            files = _list_seg_files()
+            size_sum = 0
+            for fn in files:
+                try:
+                    size_sum += os.path.getsize(os.path.join(seg_dir, fn))
+                except OSError:
+                    pass
+            if size_sum != last_size_sum:
+                last_size_sum = size_sum
+                last_activity = time.monotonic()
+
+            # 出现后续切片时，前面所有切片均已由 ffmpeg 写入关闭，可立即交付 ASR
+            if len(files) >= 2:
+                for fn in files[:-1]:
+                    if fn in yielded:
+                        continue
+                    yielded.add(fn)
+                    last_activity = time.monotonic()
+                    p = os.path.join(seg_dir, fn)
+                    if os.path.isfile(p) and os.path.getsize(p) > 256:
+                        yield _parse_idx(fn, len(yielded) - 1), p
+
+            if (time.monotonic() - last_activity) > stall_timeout:
+                raise StreamRangeUnsupported("流式抽音超时停滞")
+
+            time.sleep(0.15)
+
+        if stop_event.is_set():
+            return
+        ensure_not_cancelled(work_id)
+
+        stderr_bytes = b""
+        if proc.stderr is not None:
+            try:
+                stderr_bytes = proc.stderr.read() or b""
+            except Exception:
+                stderr_bytes = b""
+
+        if proc.returncode != 0:
+            detail = stderr_bytes.decode("utf-8", errors="ignore").strip()[-180:]
+            raise StreamRangeUnsupported(f"ffmpeg 单路流式抽音失败：{detail or proc.returncode}")
+
+        for fn in _list_seg_files():
+            if fn in yielded:
+                continue
+            yielded.add(fn)
+            p = os.path.join(seg_dir, fn)
+            if os.path.isfile(p) and os.path.getsize(p) > 256:
+                yield _parse_idx(fn, len(yielded) - 1), p
+    finally:
+        _terminate_process(proc)
+        if proc.stderr is not None:
+            try:
+                proc.stderr.close()
+            except Exception:
+                pass
+
+
 def transcribe_stream_url(
     url: str,
     work_id: str,
@@ -608,40 +774,27 @@ def transcribe_stream_url(
     topic_context: str | None = None,
     on_chunk_done=None,
     on_extract_progress=None,
+    skip_probe: bool = False,
 ) -> list:
-    """免全量下载，通过 HTTP Range 并发抽取时间窗音频片并流水线接入云端 ASR。"""
+    """免全量下载，通过单路独占带宽渐进切片 + 并发云端 ASR 实现极速首包字幕吐出。"""
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
     if not duration or duration <= 0:
         raise StreamRangeUnsupported("未知视频时长，无法划定流式分段窗口")
 
-    final_url, _total_size, supports_range = probe_range_stream(url, headers)
-    if not supports_range:
-        raise StreamRangeUnsupported("上游直链未声明支持 HTTP Range")
+    if skip_probe:
+        final_url = url
+    else:
+        final_url, _total_size, _supports_range = probe_range_stream(url, headers)
 
-    seg_limit = float(_chunk_seconds())
-    plan: list[tuple[int, float, float]] = []
-    start = 0.0
-    idx = 0
-    while start < duration - 0.01:
-        end = min(duration, start + seg_limit)
-        if plan and (end - start) < 1.0:
-            prev_idx, prev_s, _prev_e = plan[-1]
-            plan[-1] = (prev_idx, prev_s, end)
-            break
-        plan.append((idx, start, end))
-        start = end
-        idx += 1
-
+    plan = _build_progressive_stream_plan(duration)
     if not plan:
         raise StreamRangeUnsupported("音频分段计划为空")
 
     total = len(plan)
+    max_bytes = _max_chunk_mb() * 1024 * 1024
     headers_str = _format_ffmpeg_headers(headers)
-    chunk_paths = [
-        os.path.join(DOWNLOAD_DIR, f"asr_stream_{work_id}_{item[0]}.mp3")
-        for item in plan
-    ]
+    seg_dir = os.path.join(DOWNLOAD_DIR, f"asr_stream_{work_id}")
 
     state_lock = threading.Lock()
     callback_lock = threading.Lock()
@@ -649,21 +802,6 @@ def transcribe_stream_url(
     extracted_done = 0
     asr_done = 0
     results: dict[int, list] = {}
-
-    def _extract_one(item: tuple[int, float, float]) -> tuple[int, str]:
-        seg_idx, seg_s, seg_e = item
-        out_path = chunk_paths[seg_idx]
-        if stop_event.is_set():
-            raise StreamRangeUnsupported("流水线已提前终止")
-        ensure_not_cancelled(work_id)
-        _extract_stream_mp3_chunk(
-            final_url,
-            out_path,
-            start=seg_s,
-            duration=max(seg_e - seg_s, 0.5),
-            headers_str=headers_str,
-        )
-        return seg_idx, out_path
 
     def _transcribe_one(seg_idx: int, out_path: str, seg_s: float, seg_e: float) -> tuple[int, list]:
         nonlocal asr_done
@@ -679,9 +817,8 @@ def transcribe_stream_url(
                 done_now = asr_done
                 accumulated: list = []
                 if on_chunk_done:
-                    for k in range(total):
-                        if k in results:
-                            accumulated.extend(results[k])
+                    for k in sorted(results.keys()):
+                        accumulated.extend(results[k])
                     accumulated = repair_segments_list(accumulated)
             with callback_lock:
                 if on_chunk_done:
@@ -693,7 +830,7 @@ def transcribe_stream_url(
                     except Exception:
                         pass
                 if progress:
-                    progress(done_now, total)
+                    progress(done_now, max(total, done_now))
             return seg_idx, segs
         except Exception:
             stop_event.set()
@@ -701,43 +838,53 @@ def transcribe_stream_url(
         finally:
             _safe_remove(out_path)
 
-    extract_workers = min(ASR_STREAM_FETCH_PARALLEL, total)
-    asr_workers = min(ASR_PARALLEL, total)
+    asr_workers = min(ASR_PARALLEL, max(total, 1))
     asr_futs = []
 
     try:
-        with (
-            ThreadPoolExecutor(max_workers=extract_workers) as extract_pool,
-            ThreadPoolExecutor(max_workers=asr_workers) as asr_pool,
-        ):
-            extract_futs = {
-                extract_pool.submit(_extract_one, item): item for item in plan
-            }
-            for efut in as_completed(extract_futs):
-                seg_idx, seg_s, seg_e = extract_futs[efut]
-                try:
-                    _, out_path = efut.result()
-                except SummaryCancelledError:
-                    stop_event.set()
-                    raise
-                except Exception as e:
-                    stop_event.set()
-                    if isinstance(e, (StreamRangeUnsupported, TranscriptError)):
-                        raise
-                    raise StreamRangeUnsupported(f"流式抽音失败：{e}") from e
+        with ThreadPoolExecutor(max_workers=asr_workers) as asr_pool:
+            for seg_idx, out_path in _iter_stream_mp3_segments(
+                final_url,
+                seg_dir,
+                plan,
+                headers_str=headers_str,
+                work_id=work_id,
+                stop_event=stop_event,
+            ):
+                # 提前检查已结束的 ASR 任务是否出错，及时熔断下游下载
+                for done_fut in list(asr_futs):
+                    if done_fut.done():
+                        done_fut.result()
 
                 if stop_event.is_set():
                     _safe_remove(out_path)
-                    continue
-
+                    break
                 ensure_not_cancelled(work_id)
+
+                size = os.path.getsize(out_path) if os.path.isfile(out_path) else 0
+                if size <= 0:
+                    _safe_remove(out_path)
+                    continue
+                if size > max_bytes:
+                    _safe_remove(out_path)
+                    raise TranscriptError(
+                        f"音频切块后超过 {_max_chunk_mb()}MB 上限，请调小 ASR_CHUNK_SECONDS。"
+                    )
+
+                if seg_idx < len(plan):
+                    _, seg_s, seg_e = plan[seg_idx]
+                else:
+                    last_end = plan[-1][2]
+                    seg_s = last_end
+                    seg_e = max(float(duration), last_end + 1.0)
+
                 with state_lock:
                     extracted_done += 1
                     ex_now = extracted_done
                 if on_extract_progress:
                     with callback_lock:
                         try:
-                            on_extract_progress(ex_now, total)
+                            on_extract_progress(ex_now, max(total, ex_now))
                         except SummaryCancelledError:
                             stop_event.set()
                             raise
@@ -748,15 +895,17 @@ def transcribe_stream_url(
                     asr_pool.submit(_transcribe_one, seg_idx, out_path, seg_s, seg_e)
                 )
 
+            if not asr_futs:
+                raise StreamRangeUnsupported("单路流式抽音未产出有效音频分片")
+
             for afut in as_completed(asr_futs):
                 afut.result()
 
         all_segments: list = []
-        for k in range(total):
-            all_segments.extend(results.get(k, []))
+        for k in sorted(results.keys()):
+            all_segments.extend(results[k])
         return repair_segments_list(all_segments)
     finally:
         stop_event.set()
-        for p in chunk_paths:
-            _safe_remove(p)
+        shutil.rmtree(seg_dir, ignore_errors=True)
 
