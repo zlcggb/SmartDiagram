@@ -1,9 +1,10 @@
-import React, { memo, useMemo } from 'react';
+import React, { memo, useEffect, useMemo, useRef } from 'react';
 import ReactFlow, {
   Background,
   Controls,
   Handle,
   Position,
+  useReactFlow,
   type Edge,
   type Node,
   type NodeProps,
@@ -15,10 +16,21 @@ interface WikiGraphCanvasProps {
   graph: WikiGraph;
   selectedSlug: string | null;
   query: string;
+  hiddenCounts?: Record<string, number>;
+  expandedIds?: Set<string>;
+  onToggleExpand?: (nodeId: string) => void;
+  layoutKey?: string;
   onSelect: (slug: string | null) => void;
 }
 
-type ConceptData = { node: WikiNode; degree: number; state: 'normal' | 'selected' | 'near' | 'dim' };
+type ConceptData = {
+  node: WikiNode;
+  degree: number;
+  hiddenCount: number;
+  expanded: boolean;
+  onToggleExpand?: (nodeId: string) => void;
+  state: 'normal' | 'selected' | 'near' | 'dim';
+};
 
 // ───────── 布局：分簇力导向 → 统一边长 → 去重叠 → 簇紧凑排布（无额外依赖） ─────────
 
@@ -28,10 +40,15 @@ const EDGE_LEN = 150; // 统一的连线长度（px），保证缩放到 1 时�
 const CLUSTER_GAP = 70;
 
 /** 胶囊节点的估算尺寸（与 ConceptNode 样式一致） */
-function nodeBox(n: WikiNode, degree: number): { w: number; h: number; font: number } {
+function nodeBox(
+  n: WikiNode,
+  degree: number,
+  hiddenCount = 0,
+): { w: number; h: number; font: number } {
   const weight = Math.min(n.video_count - 1 + Math.floor(degree / 3), 4);
   const font = 13 + weight;
-  return { w: n.title.length * font + 32 + 4 * weight, h: font + 18 + weight, font };
+  const extra = (n.video_count >= 2 ? 22 : 0) + (hiddenCount > 0 ? 30 : 0);
+  return { w: n.title.length * font + 32 + 4 * weight + extra, h: font + 18 + weight, font };
 }
 
 function clusters(nodes: WikiNode[], edges: WikiGraph['edges']): WikiNode[][] {
@@ -129,9 +146,14 @@ function resolveOverlap(pos: Pt[], boxes: { w: number; h: number }[]): void {
   }
 }
 
-function computeLayout(graph: WikiGraph, degree: Map<string, number>): Map<string, Pt> {
+function computeLayout(
+  graph: WikiGraph,
+  degree: Map<string, number>,
+  hiddenCounts?: Record<string, number>,
+): Map<string, Pt> {
+  if (graph.nodes.length === 0) return new Map();
   const placed = clusters(graph.nodes, graph.edges).map((group) => {
-    const boxes = group.map((n) => nodeBox(n, degree.get(n.id) ?? 0));
+    const boxes = group.map((n) => nodeBox(n, degree.get(n.id) ?? 0, hiddenCounts?.[n.id] ?? 0));
     let pos = layoutCluster(group, graph.edges);
     // 画布是横向的：簇若偏竖则旋转 90°
     const spanX = Math.max(...pos.map((p) => p.x)) - Math.min(...pos.map((p) => p.x));
@@ -165,7 +187,23 @@ function computeLayout(graph: WikiGraph, degree: Map<string, number>): Map<strin
   return out;
 }
 
-// ───────── 节点 ─────────
+// ───────── 节点与视野自适应 ─────────
+
+function FitViewOnChange({ layoutKey }: { layoutKey?: string }) {
+  const { fitView } = useReactFlow();
+  const prevKeyRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (!layoutKey || prevKeyRef.current === layoutKey) return;
+    prevKeyRef.current = layoutKey;
+    const timer = window.setTimeout(() => {
+      void fitView({ padding: 0.16, duration: 260, minZoom: 0.55, maxZoom: 1.1 });
+    }, 30);
+    return () => window.clearTimeout(timer);
+  }, [fitView, layoutKey]);
+
+  return null;
+}
 
 const handleStyle: React.CSSProperties = {
   top: '50%',
@@ -180,10 +218,10 @@ const handleStyle: React.CSSProperties = {
 };
 
 const ConceptNode = memo(({ data }: NodeProps<ConceptData>) => {
-  const { node, state, degree } = data;
+  const { node, state, degree, hiddenCount, expanded, onToggleExpand } = data;
   const shared = node.video_count >= 2;
   const conflict = node.conflict_count > 0;
-  const box = nodeBox(node, degree);
+  const box = nodeBox(node, degree, hiddenCount);
   const hub = degree >= 3;
 
   const tone = shared
@@ -196,19 +234,38 @@ const ConceptNode = memo(({ data }: NodeProps<ConceptData>) => {
       ? 'ring-4 ring-[#0071e3]/30'
       : conflict
         ? 'ring-2 ring-[#ff3b30]/70'
-        : '';
+        : expanded
+          ? 'ring-2 ring-[#0071e3]/20'
+          : '';
   const fade = state === 'dim' ? 'opacity-25' : 'opacity-100';
 
   return (
     <div
       className={`relative flex cursor-pointer items-center justify-center rounded-full border shadow-sm transition-all duration-200 hover:shadow-md ${tone} ${ring} ${fade}`}
       style={{ width: box.w, height: box.h, fontSize: box.font, fontWeight: shared || hub ? 600 : 500 }}
-      title={`${node.title} · ${node.video_count} 个视频`}
+      title={`${node.title} · ${node.video_count} 个视频${hiddenCount > 0 ? ` · 还有 ${hiddenCount} 个关联词条可展开` : ''}`}
     >
       <Handle type="target" position={Position.Top} style={handleStyle} isConnectable={false} />
       <Handle type="source" position={Position.Top} style={handleStyle} isConnectable={false} />
       <span className="whitespace-nowrap">{node.title}</span>
       {shared && <span className="ml-1 text-[10px] opacity-80">×{node.video_count}</span>}
+      {hiddenCount > 0 && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleExpand?.(node.id);
+          }}
+          title={`点击展开 ${hiddenCount} 个关联概念`}
+          className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none transition ${
+            shared || hub
+              ? 'bg-white/25 text-white hover:bg-white/35'
+              : 'bg-slate-100 text-[#0071e3] hover:bg-[#0071e3]/15'
+          }`}
+        >
+          +{hiddenCount}
+        </button>
+      )}
       {conflict && (
         <span className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#ff3b30] text-[9px] font-bold text-white shadow">
           !
@@ -223,7 +280,16 @@ const nodeTypes = { concept: ConceptNode };
 
 // ───────── 画布 ─────────
 
-export const WikiGraphCanvas: React.FC<WikiGraphCanvasProps> = ({ graph, selectedSlug, query, onSelect }) => {
+export const WikiGraphCanvas: React.FC<WikiGraphCanvasProps> = ({
+  graph,
+  selectedSlug,
+  query,
+  hiddenCounts,
+  expandedIds,
+  onToggleExpand,
+  layoutKey,
+  onSelect,
+}) => {
   const degree = useMemo(() => {
     const d = new Map<string, number>();
     graph.edges.forEach((e) => {
@@ -232,7 +298,10 @@ export const WikiGraphCanvas: React.FC<WikiGraphCanvasProps> = ({ graph, selecte
     });
     return d;
   }, [graph]);
-  const positions = useMemo(() => computeLayout(graph, degree), [graph, degree]);
+  const positions = useMemo(
+    () => computeLayout(graph, degree, hiddenCounts),
+    [graph, degree, hiddenCounts],
+  );
 
   const { nodes, edges } = useMemo(() => {
     const selected = graph.nodes.find((n) => n.slug === selectedSlug);
@@ -257,28 +326,36 @@ export const WikiGraphCanvas: React.FC<WikiGraphCanvasProps> = ({ graph, selecte
         type: 'concept',
         position: p,
         origin: [0.5, 0.5],
-        data: { node: n, degree: degree.get(n.id) ?? 0, state: stateOf(n) },
+        data: {
+          node: n,
+          degree: degree.get(n.id) ?? 0,
+          hiddenCount: hiddenCounts?.[n.id] ?? 0,
+          expanded: Boolean(expandedIds?.has(n.id)),
+          onToggleExpand,
+          state: stateOf(n),
+        },
       };
     });
 
-    const rfEdges: Edge[] = graph.edges.map((e) => {
+    const rfEdges: Edge[] = graph.edges.map((e, idx) => {
       const active = selected && (e.source === selected.id || e.target === selected.id);
       const dim = Boolean(selected) && !active;
       return {
-        id: `${e.source}-${e.target}`,
+        id: `${e.source}-${e.target}-${e.kind ?? 'video'}-${idx}`,
         source: e.source,
         target: e.target,
         type: 'straight',
         style: {
           stroke: active ? '#0071e3' : '#aeaeb2',
           strokeWidth: (active ? 1.8 : 1) + Math.min((e.weight ?? 1) - 1, 3),
+          strokeDasharray: e.kind === 'global' ? '4 3' : undefined,
           opacity: dim ? 0.15 : 0.9,
           transition: 'all .2s',
         },
       };
     });
     return { nodes: rfNodes, edges: rfEdges };
-  }, [graph, positions, degree, selectedSlug, query]);
+  }, [graph, positions, degree, hiddenCounts, expandedIds, onToggleExpand, selectedSlug, query]);
 
   return (
     <ReactFlow
@@ -286,7 +363,7 @@ export const WikiGraphCanvas: React.FC<WikiGraphCanvasProps> = ({ graph, selecte
       edges={edges}
       nodeTypes={nodeTypes}
       fitView
-      fitViewOptions={{ padding: 0.12, minZoom: 0.6, maxZoom: 1.1 }}
+      fitViewOptions={{ padding: 0.16, minZoom: 0.55, maxZoom: 1.1 }}
       minZoom={0.2}
       maxZoom={2}
       nodesConnectable={false}
@@ -295,6 +372,7 @@ export const WikiGraphCanvas: React.FC<WikiGraphCanvasProps> = ({ graph, selecte
       onPaneClick={() => onSelect(null)}
       proOptions={{ hideAttribution: true }}
     >
+      <FitViewOnChange layoutKey={layoutKey} />
       <Background gap={24} size={1} color="#e5e5ea" />
       <Controls showInteractive={false} position="bottom-right" />
     </ReactFlow>

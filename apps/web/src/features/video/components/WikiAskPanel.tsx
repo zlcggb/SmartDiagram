@@ -221,117 +221,126 @@ export function WikiAskPanel({
   };
 
   return (
-    <div className="shrink-0 border-t border-slate-100 bg-[#fbfbfd] px-4 py-3">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          <Sparkles className="h-3.5 w-3.5 text-[#0071e3]" />
-          <span className="text-[12px] font-semibold text-slate-800">针对此概念 AI 提问</span>
-        </div>
-        {messages.length > 0 && (
+    <div className="flex min-h-0 flex-1 flex-col bg-[#fbfbfd]">
+      {messages.length > 0 && (
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-100 bg-white/80 px-4 py-2">
+          <span className="truncate text-[11px] text-slate-400">
+            基于「{page.title}」的 {page.sources.length} 条论点回答
+          </span>
           <button
             type="button"
             onClick={handleClear}
-            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700"
+            className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] text-slate-500 transition hover:bg-slate-200/70 hover:text-slate-800"
           >
             <RotateCcw className="h-3 w-3" />
             清空对话
           </button>
-        )}
-      </div>
-
-      {messages.length === 0 ? (
-        <div className="mt-2.5 flex flex-col gap-1.5">
-          {quickPrompts.map((prompt) => (
-            <button
-              key={prompt}
-              type="button"
-              disabled={streaming}
-              onClick={() => void handleSend(prompt)}
-              className="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-white px-3 py-1.5 text-left text-[12px] text-slate-700 transition hover:border-[#0071e3]/40 hover:bg-[#0071e3]/[0.03] hover:text-[#0071e3] disabled:opacity-50"
-            >
-              <MessageSquareText className="h-3 w-3 shrink-0 text-slate-400" />
-              <span className="truncate">{prompt}</span>
-            </button>
-          ))}
-        </div>
-      ) : (
-        <div className="mt-2 max-h-[210px] space-y-2.5 overflow-y-auto pr-1">
-          {messages.map((msg, idx) => {
-            const isLast = idx === messages.length - 1;
-            if (msg.role === 'user') {
-              return (
-                <div key={idx} className="flex justify-end">
-                  <div className="max-w-[85%] rounded-2xl rounded-br-md bg-[#0071e3] px-3 py-1.5 text-[12.5px] leading-relaxed text-white">
-                    {msg.content}
-                  </div>
-                </div>
-              );
-            }
-            return (
-              <div key={idx} className="flex justify-start">
-                <div className="max-w-[95%] rounded-2xl rounded-bl-md border border-slate-200/80 bg-white px-3 py-2 shadow-2xs">
-                  {msg.content ? (
-                    <AnswerWithCitations
-                      content={msg.content}
-                      citations={msg.citations}
-                      onOpenCitation={onOpenCitation}
-                    />
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 text-[12px] text-slate-400">
-                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#0071e3]" />
-                      {streaming && isLast ? '正在检索视频论据并组织回答…' : '暂无内容'}
-                    </span>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-          <div ref={listEndRef} />
         </div>
       )}
 
-      {errorMsg && <p className="mt-1.5 text-[11px] text-rose-600">{errorMsg}</p>}
-
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void handleSend();
-        }}
-        className="mt-2.5 flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 shadow-2xs focus-within:border-[#0071e3]/50"
-      >
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              void handleSend();
-            }
-          }}
-          placeholder={`追问「${page.title}」…`}
-          disabled={streaming}
-          className="min-w-0 flex-1 bg-transparent py-1 text-[12.5px] text-slate-800 outline-none placeholder:text-slate-400 disabled:opacity-60"
-        />
-        {streaming ? (
-          <button
-            type="button"
-            onClick={handleStop}
-            aria-label="停止回答"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white transition hover:bg-slate-700"
-          >
-            <Square className="h-2.5 w-2.5 fill-current" />
-          </button>
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+        {messages.length === 0 ? (
+          <div className="space-y-3">
+            <div className="flex items-center gap-1.5 text-[12px] text-slate-500">
+              <Sparkles className="h-3.5 w-3.5 text-[#0071e3]" />
+              <span>围绕「{page.title}」及其关联概念向 AI 提问，回答将附带可跳转时间点的出处引用。</span>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              {quickPrompts.map((prompt) => (
+                <button
+                  key={prompt}
+                  type="button"
+                  disabled={streaming}
+                  onClick={() => void handleSend(prompt)}
+                  className="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-left text-[12.5px] text-slate-700 transition hover:border-[#0071e3]/40 hover:bg-[#0071e3]/[0.03] hover:text-[#0071e3] disabled:opacity-50"
+                >
+                  <MessageSquareText className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  <span className="truncate">{prompt}</span>
+                </button>
+              ))}
+            </div>
+          </div>
         ) : (
-          <button
-            type="submit"
-            disabled={!input.trim()}
-            aria-label="发送问题"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#0071e3] text-white transition hover:bg-[#0077ed] disabled:bg-slate-200 disabled:text-slate-400"
-          >
-            <ArrowUp className="h-3.5 w-3.5" />
-          </button>
+          <div className="space-y-3">
+            {messages.map((msg, idx) => {
+              const isLast = idx === messages.length - 1;
+              if (msg.role === 'user') {
+                return (
+                  <div key={idx} className="flex justify-end">
+                    <div className="max-w-[85%] rounded-2xl rounded-br-md bg-[#0071e3] px-3 py-2 text-[12.5px] leading-relaxed text-white">
+                      {msg.content}
+                    </div>
+                  </div>
+                );
+              }
+              return (
+                <div key={idx} className="flex justify-start">
+                  <div className="max-w-[95%] rounded-2xl rounded-bl-md border border-slate-200/80 bg-white px-3 py-2.5 shadow-2xs">
+                    {msg.content ? (
+                      <AnswerWithCitations
+                        content={msg.content}
+                        citations={msg.citations}
+                        onOpenCitation={onOpenCitation}
+                      />
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 text-[12px] text-slate-400">
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#0071e3]" />
+                        {streaming && isLast ? '正在检索视频论据并组织回答…' : '暂无内容'}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+            <div ref={listEndRef} />
+          </div>
         )}
-      </form>
+      </div>
+
+      <div className="shrink-0 border-t border-slate-100 bg-white px-4 py-3">
+        {errorMsg && <p className="mb-1.5 text-[11px] text-rose-600">{errorMsg}</p>}
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleSend();
+          }}
+          className="flex items-center gap-1.5 rounded-full border border-slate-200 bg-[#fbfbfd] px-3 py-1 shadow-2xs focus-within:border-[#0071e3]/50 focus-within:bg-white"
+        >
+          <input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void handleSend();
+              }
+            }}
+            placeholder={`追问「${page.title}」…`}
+            disabled={streaming}
+            className="min-w-0 flex-1 bg-transparent py-1 text-[12.5px] text-slate-800 outline-none placeholder:text-slate-400 disabled:opacity-60"
+          />
+          {streaming ? (
+            <button
+              type="button"
+              onClick={handleStop}
+              aria-label="停止回答"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white transition hover:bg-slate-700"
+            >
+              <Square className="h-2.5 w-2.5 fill-current" />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={!input.trim()}
+              aria-label="发送问题"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#0071e3] text-white transition hover:bg-[#0077ed] disabled:bg-slate-200 disabled:text-slate-400"
+            >
+              <ArrowUp className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </form>
+      </div>
     </div>
   );
 }

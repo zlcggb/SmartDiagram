@@ -493,5 +493,41 @@ class TestMigration(unittest.TestCase):
             self.assertIn(needle, sql10)
 
 
+class TestExploreSubgraph(unittest.TestCase):
+    def test_cleans_invalid_slugs_fixes_focus_and_limits(self):
+        catalog = [
+            {"slug": f"c{i}", "title": f"概念{i}", "definition": f"关于方法{i}", "video_count": 1}
+            for i in range(20)
+        ]
+        llm = fake_llm([
+            {
+                "summary": "围绕概念串联",
+                "focus_slug": "not-exist",
+                "slugs": ["c2", "bad-slug", "c2", "c5"] + [f"c{i}" for i in range(6, 20)],
+            }
+        ])
+        res = wc.build_explore_subgraph(catalog, "方法", llm_json=llm)
+        self.assertEqual(res["mode"], "ai")
+        self.assertEqual(res["summary"], "围绕概念串联")
+        self.assertEqual(len(res["slugs"]), 15)
+        self.assertEqual(res["slugs"][0], "c2")
+        self.assertNotIn("bad-slug", res["slugs"])
+        self.assertEqual(res["focus_slug"], "c2")
+
+    def test_empty_llm_result_falls_back_to_keyword_match(self):
+        catalog = [
+            {"slug": "a", "title": "零沉没成本决断", "definition": "面对不可挽回资产的理性清空", "video_count": 2},
+            {"slug": "b", "title": "咖啡制作", "definition": "手冲水温控制", "video_count": 1},
+            {"slug": "c", "title": "沉没成本", "definition": "已发生且不可收回的投入", "video_count": 1},
+        ]
+        llm = fake_llm([{"summary": "", "focus_slug": "", "slugs": []}])
+        res = wc.build_explore_subgraph(catalog, "如何克服沉没成本", llm_json=llm)
+        self.assertEqual(res["mode"], "keyword")
+        self.assertIn("a", res["slugs"])
+        self.assertIn("c", res["slugs"])
+        self.assertNotIn("b", res["slugs"])
+        self.assertEqual(res["focus_slug"], res["slugs"][0])
+
+
 if __name__ == "__main__":
     unittest.main()

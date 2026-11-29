@@ -22,6 +22,7 @@ import type {
   VideoInfo,
   WikiChatMessage,
   WikiCitation,
+  WikiExploreResult,
   WikiGraph,
   WikiIngestItem,
   WikiJobStatus,
@@ -1126,6 +1127,13 @@ export function ingestWikiAnalysis(
   analysisId: string,
 ): Promise<{ status: 'done' | 'skipped'; concepts: number }> {
   return request(`/wiki/ingest/${encodeURIComponent(analysisId)}`, { method: 'POST' });
+}
+
+export function exploreWiki(intent: string): Promise<WikiExploreResult> {
+  return request<WikiExploreResult>('/wiki/explore', {
+    method: 'POST',
+    body: JSON.stringify({ intent }),
+  });
 }
 
 export async function askWikiStream(

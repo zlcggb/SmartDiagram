@@ -35,6 +35,12 @@ class WikiAskRequest(BaseModel):
     history: Optional[list[WikiHistoryMessage]] = None
 
 
+class WikiExploreRequest(BaseModel):
+    """按话题/想法聚焦展开子图请求体。"""
+
+    intent: str
+
+
 def _quota_http(e: wiki_quota.WikiQuotaExceeded) -> HTTPException:
     return HTTPException(
         status_code=429,
@@ -181,3 +187,14 @@ def api_wiki_ask_stream(req: WikiAskRequest, user: dict = Depends(require_user))
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@router.post("/explore")
+def api_wiki_explore(req: WikiExploreRequest, user: dict = Depends(require_user)):
+    """根据用户话题/想法挑选相关概念子图（不消耗 Wiki 编译额度）。"""
+    intent = (req.intent or "").strip()
+    if not intent:
+        raise HTTPException(status_code=400, detail="请输入想探索的话题或想法")
+    if len(intent) > 300:
+        raise HTTPException(status_code=400, detail="探索话题过长（最多 300 字）")
+    return wiki_service.explore_wiki(str(user["id"]), intent)

@@ -441,6 +441,14 @@ export interface WikiChatMessage {
   citations?: WikiCitation[];
 }
 
+export interface WikiExploreResult {
+  intent: string;
+  summary: string;
+  focus_slug: string | null;
+  slugs: string[];
+  mode: 'ai' | 'keyword';
+}
+
 export interface WikiUsage {
   quota: {
     limit: number;

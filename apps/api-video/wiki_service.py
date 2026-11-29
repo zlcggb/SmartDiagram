@@ -13,8 +13,10 @@ from db import db_cursor
 from wiki_compiler import (
     build_ask_messages,
     build_consolidation_ops,
+    build_explore_subgraph,
     build_ops,
     detect_cross_video_conflicts,
+    fallback_explore_subgraph,
 )
 
 logger = logging.getLogger(__name__)
@@ -129,6 +131,28 @@ def ask_wiki_stream(
     except Exception as e:  # noqa: BLE001
         logger.warning("Wiki 词条流式问答异常 slug=%s: %s", slug, e)
         yield {"event": "error", "message": str(e)}
+
+
+def explore_wiki(user_id: str, intent: str, llm_json=None) -> dict:
+    """根据用户话题/想法提取聚焦子图；AI 不可用或异常时自动降级到关键词匹配。"""
+    clean_intent = (intent or "").strip()
+    catalog = wiki_repo.load_pages_for_consolidation(user_id)
+    if not catalog or not clean_intent:
+        return {
+            "intent": clean_intent,
+            "summary": "",
+            "focus_slug": None,
+            "slugs": [],
+            "mode": "keyword",
+        }
+    if llm_json is not None or llm_client.is_configured():
+        try:
+            res = build_explore_subgraph(catalog, clean_intent, llm_json or _llm_json)
+            return {"intent": clean_intent, **res}
+        except Exception as e:  # noqa: BLE001
+            logger.warning("Wiki AI 聚焦探索失败，已降级关键词匹配: %s", e)
+    res = fallback_explore_subgraph(catalog, clean_intent)
+    return {"intent": clean_intent, **res}
 
 
 def auto_enabled() -> bool:

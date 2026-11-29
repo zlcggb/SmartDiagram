@@ -15,6 +15,8 @@ from wiki_schema import (
     CONFLICT_USER,
     CONSOLIDATE_SYSTEM,
     CONSOLIDATE_USER,
+    EXPLORE_SYSTEM,
+    EXPLORE_USER,
     EXTRACT_SYSTEM,
     EXTRACT_USER,
     GLOBAL_CONFLICT_SYSTEM,
@@ -26,6 +28,7 @@ from wiki_schema import (
 
 MAX_ASK_NEIGHBORS = 8
 MAX_ASK_HISTORY = 6
+MAX_EXPLORE_NODES = 15
 
 LlmJson = Callable[[list], dict]
 
@@ -456,3 +459,114 @@ def build_ask_messages(
         {"role": "user", "content": user_content},
     ]
     return messages, citations
+
+
+def _tokenize_intent(intent: str) -> list[str]:
+    """将用户探索话题切分为英文词及中文 2-gram，便于关键词降级匹配。"""
+    tokens: list[str] = []
+    seen: set[str] = set()
+    for chunk in re.findall(r"[A-Za-z0-9_+-]{2,}|[\u4e00-\u9fff]+", intent.lower()):
+        if re.fullmatch(r"[\u4e00-\u9fff]+", chunk):
+            candidates = [chunk] if len(chunk) >= 2 else []
+            if len(chunk) > 2:
+                candidates.extend(chunk[i : i + 2] for i in range(len(chunk) - 1))
+        else:
+            candidates = [chunk]
+        for tok in candidates:
+            if tok and tok not in seen:
+                seen.add(tok)
+                tokens.append(tok)
+    return tokens
+
+
+def fallback_explore_subgraph(
+    catalog: list[dict], intent: str, max_items: int = 12
+) -> dict:
+    """无 LLM 或 LLM 返回空时的关键词匹配降级方案。"""
+    clean_intent = (intent or "").strip()
+    if not catalog or not clean_intent:
+        return {"summary": "", "focus_slug": None, "slugs": [], "mode": "keyword"}
+
+    tokens = _tokenize_intent(clean_intent)
+    intent_lower = clean_intent.lower()
+    scored: list[tuple[int, int, str]] = []
+    for item in catalog:
+        if not isinstance(item, dict) or not item.get("slug"):
+            continue
+        title = str(item.get("title") or "").lower()
+        defn = str(item.get("definition") or "").lower()
+        score = 5 if intent_lower in title else 0
+        for tok in tokens:
+            if tok in title:
+                score += 3
+            elif tok in defn:
+                score += 1
+        if score > 0:
+            scored.append((score, int(item.get("video_count") or 0), str(item["slug"])))
+
+    scored.sort(key=lambda x: (-x[0], -x[1], x[2]))
+    slugs = [s for _, _, s in scored[:max_items]]
+    if not slugs:
+        return {
+            "summary": f"未在现有词条中直接匹配到「{clean_intent}」，可尝试切换全图或换个关键词。",
+            "focus_slug": None,
+            "slugs": [],
+            "mode": "keyword",
+        }
+    return {
+        "summary": f"按关键词筛选出 {len(slugs)} 个与「{clean_intent}」相关的核心词条，点击节点可继续向外展开。",
+        "focus_slug": slugs[0],
+        "slugs": slugs,
+        "mode": "keyword",
+    }
+
+
+def build_explore_subgraph(
+    catalog: list[dict], intent: str, llm_json: LlmJson
+) -> dict:
+    """根据用户话题或想法挑选相关子图，并严格校验 slug 存在于目录中。"""
+    clean_intent = (intent or "").strip()
+    catalog_map = {
+        c["slug"]: c
+        for c in (catalog or [])
+        if isinstance(c, dict) and isinstance(c.get("slug"), str) and c["slug"]
+    }
+    if not catalog_map or not clean_intent:
+        return {"summary": "", "focus_slug": None, "slugs": [], "mode": "keyword"}
+
+    cat_text = "\n".join(
+        f"{slug}|{c.get('title', '')}|{c.get('definition', '')}|{int(c.get('video_count') or 0)}"
+        for slug, c in catalog_map.items()
+    )
+    data = llm_json(
+        [
+            {"role": "system", "content": EXPLORE_SYSTEM},
+            {
+                "role": "user",
+                "content": EXPLORE_USER.format(intent=clean_intent, catalog=cat_text),
+            },
+        ]
+    )
+    raw_slugs = data.get("slugs") if isinstance(data, dict) else None
+    slugs: list[str] = []
+    if isinstance(raw_slugs, list):
+        for s in raw_slugs:
+            if isinstance(s, str) and s in catalog_map and s not in slugs:
+                slugs.append(s)
+                if len(slugs) >= MAX_EXPLORE_NODES:
+                    break
+
+    if not slugs:
+        return fallback_explore_subgraph(list(catalog_map.values()), clean_intent)
+
+    raw_focus = data.get("focus_slug") if isinstance(data, dict) else None
+    focus_slug = raw_focus if isinstance(raw_focus, str) and raw_focus in slugs else slugs[0]
+    summary = (
+        str(data.get("summary") or "").strip() if isinstance(data, dict) else ""
+    ) or f"围绕「{clean_intent}」聚合出 {len(slugs)} 个关联概念。"
+    return {
+        "summary": summary,
+        "focus_slug": focus_slug,
+        "slugs": slugs,
+        "mode": "ai",
+    }
