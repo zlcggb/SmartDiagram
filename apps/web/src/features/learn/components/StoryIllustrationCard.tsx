@@ -1,0 +1,1050 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import {
+  BookOpenText,
+  ChevronLeft,
+  ChevronRight,
+  Clapperboard,
+  Expand,
+  Pause,
+  Play,
+  Sparkles,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import type {
+  StoryPinTone,
+  VisualGlossaryItem,
+  VisualIllustration,
+  VisualStoryBeam,
+  VisualStoryFrame,
+  VisualStoryPin,
+} from '../lib/types';
+
+const MIN_FRAME_DURATION_MS = 5200;
+const TICK_INTERVAL_MS = 100;
+
+type PlaybackMode = 'playing' | 'selected' | 'paused';
+
+function isSafeIllustrationSrc(src: string): boolean {
+  const trimmed = src.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/learn/')) {
+    return !trimmed.includes('..') && !trimmed.includes('\\');
+  }
+  if (/^https:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+const PIN_TONE_STYLES: Record<
+  StoryPinTone,
+  {
+    stroke: string;
+    dot: string;
+    activeBorder: string;
+    activeBg: string;
+    activeText: string;
+    idleBorder: string;
+    subText: string;
+  }
+> = {
+  blue: {
+    stroke: '#0071e3',
+    dot: '#0071e3',
+    activeBorder: 'border-[#0071e3] ring-2 ring-[#0071e3]/20',
+    activeBg: 'bg-white',
+    activeText: 'text-[#005bb5]',
+    idleBorder: 'border-slate-300/90',
+    subText: 'text-slate-600',
+  },
+  teal: {
+    stroke: '#0f766e',
+    dot: '#0f766e',
+    activeBorder: 'border-[#0f766e] ring-2 ring-[#0f766e]/20',
+    activeBg: 'bg-white',
+    activeText: 'text-[#0f766e]',
+    idleBorder: 'border-slate-300/90',
+    subText: 'text-slate-600',
+  },
+  green: {
+    stroke: '#16a34a',
+    dot: '#16a34a',
+    activeBorder: 'border-emerald-600 ring-2 ring-emerald-500/20',
+    activeBg: 'bg-white',
+    activeText: 'text-emerald-700',
+    idleBorder: 'border-slate-300/90',
+    subText: 'text-slate-600',
+  },
+  amber: {
+    stroke: '#d97706',
+    dot: '#d97706',
+    activeBorder: 'border-amber-500 ring-2 ring-amber-400/25',
+    activeBg: 'bg-white',
+    activeText: 'text-amber-800',
+    idleBorder: 'border-slate-300/90',
+    subText: 'text-slate-600',
+  },
+  red: {
+    stroke: '#dc2626',
+    dot: '#dc2626',
+    activeBorder: 'border-rose-500 ring-2 ring-rose-500/20',
+    activeBg: 'bg-white',
+    activeText: 'text-rose-700',
+    idleBorder: 'border-slate-300/90',
+    subText: 'text-slate-600',
+  },
+};
+
+function computeBeamCurve(beam: VisualStoryBeam) {
+  const x1 = beam.fromX * 10;
+  const y1 = beam.fromY * 5.58;
+  const x2 = beam.toX * 10;
+  const y2 = beam.toY * 5.58;
+  const dist = Math.hypot(x2 - x1, y2 - y1);
+  const arc = Math.max(36, Math.min(92, dist * 0.24));
+  const cx = (x1 + x2) / 2;
+  const rawCy = Math.min(y1, y2) - arc;
+  const cy = rawCy < 28 ? Math.max(y1, y2) + Math.min(54, arc * 0.7) : rawCy;
+  const d = `M ${x1.toFixed(1)} ${y1.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+  const midX = 0.25 * x1 + 0.5 * cx + 0.25 * x2;
+  const midY = 0.25 * y1 + 0.5 * cy + 0.25 * y2;
+  return { d, x1, y1, x2, y2, midX, midY };
+}
+
+function getPinTransform(x: number): string {
+  if (x <= 24) return 'translate(-18%, -50%)';
+  if (x >= 76) return 'translate(-82%, -50%)';
+  return 'translate(-50%, -50%)';
+}
+
+function computeCameraTransform(camera?: VisualStoryFrame['camera']): string {
+  const s = Math.max(1, camera?.scale ?? 1);
+  if (s <= 1.001) {
+    return 'translate3d(0%, 0%, 0) scale(1)';
+  }
+  const ox = camera?.originX ?? 50;
+  const oy = camera?.originY ?? 50;
+  const maxShift = 50 * (s - 1);
+  const rawTx = (50 - ox) * (s - 1) * 1.35;
+  const rawTy = (50 - oy) * (s - 1) * 1.35;
+  const tx = Math.max(-maxShift, Math.min(maxShift, rawTx));
+  const ty = Math.max(-maxShift, Math.min(maxShift, rawTy));
+  return `translate3d(${tx.toFixed(2)}%, ${ty.toFixed(2)}%, 0) scale(${s.toFixed(3)})`;
+}
+
+function StoryDialogueBar({
+  frame,
+  compact = false,
+}: {
+  frame: VisualStoryFrame;
+  compact?: boolean;
+}) {
+  const bubble = frame.bubble;
+  if (!bubble) return null;
+
+  const isBad = bubble.tone === 'bad';
+  const isGood = bubble.tone === 'good';
+
+  return (
+    <div
+      key={`${frame.id}-${bubble.speaker}`}
+      className={`learn-story-bubble-enter flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-xl border px-3.5 py-2 ${
+        isBad
+          ? 'border-rose-200/90 bg-rose-50/55'
+          : isGood
+            ? 'border-emerald-200/90 bg-emerald-50/50'
+            : 'border-[#0071e3]/25 bg-[#f4f9ff]'
+      }`}
+    >
+      <div className="flex shrink-0 items-center gap-1.5">
+        <span
+          className={`text-[12px] font-bold ${
+            isBad ? 'text-rose-700' : isGood ? 'text-emerald-700' : 'text-[#0071e3]'
+          }`}
+        >
+          {bubble.speaker}
+        </span>
+        {bubble.statusTag && (
+          <span
+            className={`rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold ${
+              isBad
+                ? 'bg-rose-100 text-rose-700'
+                : isGood
+                  ? 'bg-emerald-100 text-emerald-700'
+                  : 'bg-[#0071e3]/12 text-[#0071e3]'
+            }`}
+          >
+            {bubble.statusTag}
+          </span>
+        )}
+      </div>
+
+      <p className={`min-w-0 flex-1 font-medium text-slate-800 ${compact ? 'text-[12.5px]' : 'text-[13.5px]'}`}>
+        “{bubble.text}”
+      </p>
+    </div>
+  );
+}
+
+interface StoryStageCanvasProps {
+  src: string;
+  alt: string;
+  pins: VisualStoryPin[];
+  currentFrame: VisualStoryFrame | null;
+  animate: boolean;
+  isLargeModal?: boolean;
+  onImageError: () => void;
+  onSelectPin: (pin: VisualStoryPin) => void;
+}
+
+function StoryStageCanvas({
+  src,
+  alt,
+  pins,
+  currentFrame,
+  animate,
+  isLargeModal = false,
+  onImageError,
+  onSelectPin,
+}: StoryStageCanvasProps) {
+  const uid = useId().replace(/:/g, '');
+  const maskId = `learn-spot-mask-${uid}`;
+  const blurId = `learn-spot-blur-${uid}`;
+
+  const activeSet = new Set(currentFrame?.active_pin_ids ?? []);
+  const hasActiveFilter = activeSet.size > 0;
+  const isPanoramicAllActive = !hasActiveFilter || activeSet.size >= pins.length;
+  const spotlight = currentFrame?.spotlight;
+  const beams = currentFrame?.beams ?? [];
+  const alertBox = currentFrame?.alert_box;
+
+  return (
+    <div
+      className="relative aspect-[1400/781] w-full overflow-hidden bg-[#f8fafc] select-none"
+    >
+      {/* 镜头运镜容器：通过单一 translate3d + scale 矩阵保证四角永不露边并丝滑摇镜 */}
+      <div
+        className="learn-story-camera relative h-full w-full"
+        style={{
+          transformOrigin: '50% 50%',
+          transform: computeCameraTransform(currentFrame?.camera),
+        }}
+      >
+        <img
+          src={src}
+          alt={alt}
+          onError={onImageError}
+          draggable={false}
+          className="block h-full w-full object-cover"
+        />
+
+        {/* 动态 SVG 特效舞台（1000 × 558 严格对齐 1400 × 781） */}
+        <svg
+          viewBox="0 0 1000 558"
+          preserveAspectRatio="none"
+          className="pointer-events-none absolute inset-0 h-full w-full"
+          aria-hidden="true"
+        >
+          <defs>
+            <filter id={blurId} x="-40%" y="-40%" width="180%" height="180%">
+              <feGaussianBlur stdDeviation="22" />
+            </filter>
+            {spotlight && (
+              <mask id={maskId}>
+                <rect x="0" y="0" width="1000" height="558" fill="white" />
+                <g
+                  className="learn-story-spotlight-pos"
+                  style={{
+                    transform: `translate(${(spotlight.x * 10).toFixed(1)}px, ${(spotlight.y * 5.58).toFixed(1)}px)`,
+                  }}
+                >
+                  <ellipse
+                    cx={0}
+                    cy={0}
+                    rx={spotlight.rx * 10}
+                    ry={spotlight.ry * 5.58}
+                    fill="black"
+                    filter={`url(#${blurId})`}
+                  />
+                </g>
+              </mask>
+            )}
+          </defs>
+
+          {/* 1. 柔和聚光灯暗场遮罩 */}
+          {spotlight && (
+            <rect
+              x="0"
+              y="0"
+              width="1000"
+              height="558"
+              fill="rgba(15, 23, 42, 0.38)"
+              mask={`url(#${maskId})`}
+            />
+          )}
+
+          {/* 2. 翻车红框 / 验收扫描绿框 */}
+          {alertBox && (() => {
+            const w = alertBox.w * 10;
+            const h = alertBox.h * 5.58;
+            const x = alertBox.x * 10 - w / 2;
+            const y = alertBox.y * 5.58 - h / 2;
+            const isBad = alertBox.tone === 'bad';
+            const strokeColor = isBad ? '#ef4444' : '#10b981';
+            const fillColor = isBad ? 'rgba(239, 68, 68, 0.08)' : 'rgba(16, 185, 129, 0.09)';
+            return (
+              <g className={animate ? 'learn-story-pulse' : undefined}>
+                <rect
+                  x={x}
+                  y={y}
+                  width={w}
+                  height={h}
+                  rx="14"
+                  fill={fillColor}
+                  stroke={strokeColor}
+                  strokeWidth="3"
+                  strokeDasharray={isBad ? '8 6' : '12 5'}
+                />
+                {alertBox.label && (() => {
+                  const labelW = Math.min(260, alertBox.label.length * 13 + 22);
+                  const labelX = Math.max(12, Math.min(1000 - labelW - 12, x + 8));
+                  const bottomCandidate = y + h - 8;
+                  const labelY =
+                    bottomCandidate <= 534 ? Math.max(24, bottomCandidate) : Math.max(24, y + 18);
+                  return (
+                    <g transform={`translate(${labelX}, ${labelY})`}>
+                      <rect
+                        x="0"
+                        y="-14"
+                        width={labelW}
+                        height="22"
+                        rx="11"
+                        fill={strokeColor}
+                      />
+                      <text
+                        x="11"
+                        y="1"
+                        fill="#ffffff"
+                        fontSize="11.5"
+                        fontWeight="700"
+                        fontFamily='"SF Pro Text", "PingFang SC", sans-serif'
+                      >
+                        {alertBox.label}
+                      </text>
+                    </g>
+                  );
+                })()}
+              </g>
+            );
+          })()}
+
+          {/* 3. 图上名牌垂直引线与锚点靶心 */}
+          {pins.map((pin) => {
+            const tone = PIN_TONE_STYLES[pin.tone ?? 'blue'];
+            const isHighlighted = !hasActiveFilter || activeSet.has(pin.id);
+            const isFocusedTarget = isHighlighted && hasActiveFilter && activeSet.size < pins.length;
+            const anchorX = pin.x * 10;
+            const anchorY = pin.y * 5.58;
+            const labelY = (pin.labelY ?? pin.y) * 5.58;
+            const showStem = Math.abs(labelY - anchorY) > 16;
+
+            return (
+              <g key={`pin-svg-${pin.id}`} opacity={isHighlighted ? 1 : 0.45}>
+                {showStem && (
+                  <line
+                    x1={anchorX}
+                    y1={labelY}
+                    x2={anchorX}
+                    y2={anchorY}
+                    stroke={tone.stroke}
+                    strokeWidth={isHighlighted ? '2.2' : '1.4'}
+                    strokeDasharray="4 3"
+                  />
+                )}
+                {isFocusedTarget && animate && (
+                  <circle
+                    cx={anchorX}
+                    cy={anchorY}
+                    r="10"
+                    fill="none"
+                    stroke={tone.dot}
+                    strokeWidth="2.2"
+                    className="learn-story-ripple"
+                  />
+                )}
+                {isHighlighted && (
+                  <circle
+                    cx={anchorX}
+                    cy={anchorY}
+                    r="11"
+                    fill={tone.dot}
+                    opacity="0.2"
+                    className={animate ? 'learn-story-pulse' : undefined}
+                  />
+                )}
+                <circle
+                  cx={anchorX}
+                  cy={anchorY}
+                  r={isHighlighted ? '5.5' : '4'}
+                  fill={tone.dot}
+                  stroke="#ffffff"
+                  strokeWidth="2"
+                />
+              </g>
+            );
+          })}
+
+          {/* 4. 动态流光曲线与飞行能量球 */}
+          {beams.map((beam, idx) => {
+            const color = beam.color ?? '#0071e3';
+            const { d, x1, y1, x2, y2, midX, midY } = computeBeamCurve(beam);
+            const labelWidth = beam.label ? Math.min(200, beam.label.length * 12 + 22) : 0;
+
+            return (
+              <g key={`beam-${currentFrame?.id ?? 'f'}-${idx}`}>
+                <path
+                  d={d}
+                  fill="none"
+                  stroke={color}
+                  strokeWidth="7"
+                  strokeLinecap="round"
+                  opacity="0.18"
+                />
+                <path
+                  d={d}
+                  fill="none"
+                  stroke={color}
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                  strokeDasharray="10 7"
+                  className={animate ? 'learn-story-beam-line' : undefined}
+                />
+                <circle cx={x1} cy={y1} r="4.5" fill={color} stroke="#ffffff" strokeWidth="1.5" />
+                <circle cx={x2} cy={y2} r="6" fill={color} opacity="0.28" className={animate ? 'learn-story-pulse' : undefined} />
+                <circle cx={x2} cy={y2} r="4" fill={color} stroke="#ffffff" strokeWidth="1.5" />
+
+                {animate && (
+                  <>
+                    <circle r="7.5" fill={color} opacity="0.32">
+                      <animateMotion dur="1.7s" repeatCount="indefinite" path={d} />
+                    </circle>
+                    <circle r="4.5" fill="#ffffff" stroke={color} strokeWidth="2">
+                      <animateMotion dur="1.7s" repeatCount="indefinite" path={d} />
+                    </circle>
+                  </>
+                )}
+
+                {beam.label && (() => {
+                  const labelX = Math.max(10, Math.min(1000 - labelWidth - 10, midX - labelWidth / 2));
+                  const labelY = Math.max(18, Math.min(526, midY - 12));
+                  return (
+                    <g transform={`translate(${labelX}, ${labelY})`}>
+                      <rect
+                        x="0"
+                        y="0"
+                        width={labelWidth}
+                        height="21"
+                        rx="10.5"
+                        fill={color}
+                      />
+                      <text
+                        x={labelWidth / 2}
+                        y="14"
+                        textAnchor="middle"
+                        fill="#ffffff"
+                        fontSize="11"
+                        fontWeight="700"
+                        fontFamily='"SF Pro Text", "PingFang SC", sans-serif'
+                      >
+                        {beam.label}
+                      </text>
+                    </g>
+                  );
+                })()}
+              </g>
+            );
+          })}
+        </svg>
+
+        {/* 5. 图上可点击角色中文名牌（HTML 清晰字体层） */}
+        {pins.map((pin) => {
+          const tone = PIN_TONE_STYLES[pin.tone ?? 'blue'];
+          const isHighlighted = isPanoramicAllActive || activeSet.has(pin.id);
+          const isFocusedPin = hasActiveFilter && activeSet.has(pin.id) && activeSet.size < pins.length;
+          const posY = pin.labelY ?? pin.y;
+
+          return (
+            <button
+              key={pin.id}
+              type="button"
+              onClick={() => onSelectPin(pin)}
+              title={pin.sublabel ? `${pin.label}：${pin.sublabel}` : pin.label}
+              style={{
+                left: `${pin.x}%`,
+                top: `${posY}%`,
+                transform: getPinTransform(pin.x),
+              }}
+              className={`absolute cursor-pointer rounded-full border px-2.5 py-1 text-left backdrop-blur-xs transition-all duration-300 ${
+                isFocusedPin
+                  ? `z-20 scale-[1.06] ${tone.activeBg} ${tone.activeBorder} shadow-lg opacity-100`
+                  : isHighlighted
+                    ? `z-10 scale-100 ${tone.activeBg} ${tone.activeBorder} shadow-md opacity-100`
+                    : `z-10 scale-[0.94] ${tone.idleBorder} bg-white/90 shadow-xs opacity-65 hover:scale-[1.03] hover:opacity-100`
+              }`}
+            >
+              <div
+                className={`flex items-center gap-1.5 whitespace-nowrap font-semibold leading-tight ${
+                  isLargeModal ? 'text-[12px]' : 'text-[11px]'
+                } ${isHighlighted ? tone.activeText : 'text-slate-700'}`}
+              >
+                {isFocusedPin && (
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: tone.dot }}
+                  />
+                )}
+                <span>{pin.label}</span>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/* ── 1. 科普场景插画 + 分幕动画故事讲解剧场 ───────────────────────────── */
+
+export interface StoryIllustrationCardProps {
+  illustration: VisualIllustration;
+}
+
+export function StoryIllustrationCard({ illustration }: StoryIllustrationCardProps) {
+  const frames = Array.isArray(illustration.story_frames) ? illustration.story_frames : [];
+  const pins = Array.isArray(illustration.pins) ? illustration.pins : [];
+  const hasStory = frames.length > 0;
+
+  const [playback, setPlayback] = useState<{ idx: number; elapsedMs: number }>({
+    idx: 0,
+    elapsedMs: 0,
+  });
+  const [mode, setMode] = useState<PlaybackMode>('playing');
+  const isPlaying = mode === 'playing';
+  const animate = mode !== 'paused';
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [zoomOpen, setZoomOpen] = useState(false);
+  const [imageError, setImageError] = useState(false);
+
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const pressedOutsideRef = useRef(false);
+  const dialogTitleId = useId();
+
+  const safeSrc = isSafeIllustrationSrc(illustration.src || '') ? illustration.src.trim() : '';
+  const legacyHighlights =
+    !hasStory && pins.length === 0 && Array.isArray(illustration.highlights)
+      ? illustration.highlights.filter((item) => item.trim().length > 0)
+      : [];
+
+  const speechSupported =
+    typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
+
+  const safeFrameIdx = hasStory ? Math.min(playback.idx, frames.length - 1) : 0;
+  const elapsedMs = playback.elapsedMs;
+  const currentFrame = hasStory ? frames[safeFrameIdx] : null;
+
+  const frameDurationMs = Math.max(
+    MIN_FRAME_DURATION_MS,
+    Math.ceil((currentFrame?.narration.length ?? 0) / 7) * 1000,
+  );
+
+  useEffect(() => {
+    if (!currentFrame || mode === 'paused') return;
+
+    const speech = voiceEnabled && speechSupported ? window.speechSynthesis : null;
+    let narrationFinished = !speech;
+    let utterance: SpeechSynthesisUtterance | undefined;
+
+    if (speech) {
+      utterance = new SpeechSynthesisUtterance(
+        `${currentFrame.short_tab}。${currentFrame.narration}`,
+      );
+      utterance.lang = 'zh-CN';
+      utterance.rate = 1.05;
+      const finishNarration = () => {
+        narrationFinished = true;
+      };
+      utterance.onend = finishNarration;
+      utterance.onerror = finishNarration;
+      speech.speak(utterance);
+    }
+
+    const startedAt = performance.now();
+    const timer = isPlaying
+      ? window.setInterval(() => {
+          const elapsed = performance.now() - startedAt;
+          // Keep the frame visible until the narration ends, with a timeout for stalled voices.
+          const speechTimedOut = elapsed >= Math.max(45000, frameDurationMs * 3);
+          if (elapsed >= frameDurationMs && (narrationFinished || speechTimedOut)) {
+            window.clearInterval(timer);
+            setPlayback({ idx: (safeFrameIdx + 1) % frames.length, elapsedMs: 0 });
+            return;
+          }
+
+          setPlayback({ idx: safeFrameIdx, elapsedMs: Math.min(elapsed, frameDurationMs) });
+        }, TICK_INTERVAL_MS)
+      : undefined;
+
+    return () => {
+      if (timer !== undefined) window.clearInterval(timer);
+      if (utterance && speech && !narrationFinished) speech.cancel();
+    };
+  }, [currentFrame, frameDurationMs, frames.length, isPlaying, mode, safeFrameIdx, speechSupported, voiceEnabled]);
+
+  // 弹窗开启控制
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (zoomOpen) {
+      if (!dialog.open) {
+        dialog.showModal();
+      }
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [zoomOpen]);
+
+  if (!safeSrc && !illustration.caption) return null;
+
+  const jumpToFrame = (idx: number) => {
+    if (!hasStory) return;
+    const clamped = ((idx % frames.length) + frames.length) % frames.length;
+    setPlayback({ idx: clamped, elapsedMs: 0 });
+    setMode('selected');
+  };
+
+  const togglePlayback = () => {
+    setPlayback((prev) => ({ idx: prev.idx, elapsedMs: 0 }));
+    setMode(isPlaying ? 'paused' : 'playing');
+  };
+
+  const handleSelectPin = (pin: VisualStoryPin) => {
+    if (typeof pin.frameIndex === 'number') jumpToFrame(pin.frameIndex);
+  };
+
+  const toggleVoice = () => {
+    if (!voiceEnabled && mode === 'paused') setMode('selected');
+    setVoiceEnabled(!voiceEnabled);
+  };
+
+  const isPointerOutsideDialog = (e: React.PointerEvent<HTMLDialogElement>): boolean => {
+    const dialog = dialogRef.current;
+    if (!dialog) return false;
+    const rect = dialog.getBoundingClientRect();
+    return (
+      e.clientX < rect.left ||
+      e.clientX > rect.right ||
+      e.clientY < rect.top ||
+      e.clientY > rect.bottom
+    );
+  };
+
+  const progressPct = hasStory
+    ? Math.min(1, elapsedMs / frameDurationMs)
+    : 0;
+
+  return (
+    <section
+      aria-label={hasStory ? '动画故事小剧场' : '一图建立直觉'}
+      className="learn-motion-stage overflow-hidden rounded-2xl border border-slate-200/85 bg-white shadow-[0_2px_12px_rgba(15,23,42,0.04)]"
+    >
+      {/* 顶栏 */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-4 py-2.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <Clapperboard className="h-4 w-4 shrink-0 text-[#0071e3]" />
+          <span className="truncate text-[13px] font-semibold text-slate-800">
+            {hasStory
+              ? `插画讲解 · ${frames.length} 幕`
+              : '先看懂画面：生活场景图解'}
+          </span>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          {hasStory && speechSupported && (
+            <button
+              type="button"
+              onClick={toggleVoice}
+              aria-pressed={voiceEnabled}
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11.5px] font-medium transition ${
+                voiceEnabled
+                  ? 'bg-[#0071e3]/12 text-[#0071e3]'
+                  : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              {voiceEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+              <span>语音讲解</span>
+            </button>
+          )}
+
+          {safeSrc && !imageError && (
+            <button
+              type="button"
+              onClick={() => setZoomOpen(true)}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11.5px] font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+            >
+              <Expand className="h-3.5 w-3.5" />
+              <span>{hasStory ? '大屏剧场' : '放大看图'}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* 图上标注 + 分幕动画舞台 */}
+      {safeSrc && !imageError && (
+        <div className="border-b border-slate-100">
+          <StoryStageCanvas
+            src={safeSrc}
+            alt={illustration.alt || '课程科普场景图解'}
+            pins={pins}
+            currentFrame={currentFrame}
+            animate={animate}
+            onImageError={() => setImageError(true)}
+            onSelectPin={handleSelectPin}
+          />
+        </div>
+      )}
+
+      {/* 底部：故事讲堂字幕台 & 分幕切换 */}
+      {hasStory && currentFrame ? (
+        <div className="bg-white">
+          {/* 细长平滑进度条 */}
+          <div className="h-[3px] w-full bg-slate-100">
+            <div
+              className="h-full origin-left bg-[#0071e3] transition-transform duration-100 ease-linear"
+              style={{ transform: `scaleX(${progressPct})` }}
+            />
+          </div>
+
+          <div className="space-y-3 px-4 py-3.5">
+            {/* 控制头栏 */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center rounded-md bg-[#0071e3]/10 px-2 py-0.5 text-[11.5px] font-semibold text-[#0071e3]">
+                  {currentFrame.act_label}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => jumpToFrame(safeFrameIdx - 1)}
+                  aria-label="上一幕"
+                  className="grid h-7 w-7 cursor-pointer place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={togglePlayback}
+                  className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11.5px] font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
+                >
+                  {isPlaying ? (
+                    <>
+                      <Pause className="h-3 w-3 text-[#0071e3]" />
+                      <span>暂停</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="h-3 w-3 text-[#0071e3]" />
+                      <span>自动播</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => jumpToFrame(safeFrameIdx + 1)}
+                  aria-label="下一幕"
+                  className="grid h-7 w-7 cursor-pointer place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* 角色开口台词 + 故事旁白字幕 */}
+            <div className="space-y-2">
+              <StoryDialogueBar frame={currentFrame} compact />
+              <p className="rounded-xl border border-slate-200/70 bg-slate-50/70 px-3.5 py-2.5 text-[13.5px] leading-relaxed text-slate-800">
+                {currentFrame.narration}
+              </p>
+            </div>
+
+            {/* 分幕快捷章节条 */}
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="故事分幕导航">
+              {frames.map((frame, idx) => {
+                const selected = idx === safeFrameIdx;
+                return (
+                  <button
+                    key={frame.id}
+                    type="button"
+                    aria-current={selected || undefined}
+                    onClick={() => jumpToFrame(idx)}
+                    className={`cursor-pointer rounded-lg border px-2.5 py-1 text-[11.5px] font-medium transition ${
+                      selected
+                        ? 'border-[#0071e3] bg-[#0071e3] text-white shadow-2xs'
+                        : 'border-slate-200/90 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
+                    }`}
+                  >
+                    {frame.short_tab}
+                  </button>
+                );
+              })}
+              <span className="ml-auto text-[11px] text-slate-400">
+                提示：直接点击图上任意名牌也能看对应戏份
+              </span>
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* 仅静态图片或旧 highlights 降级视图 */
+        <div className="space-y-2.5 px-4 py-3.5">
+          {illustration.caption && (
+            <p className="text-[13.5px] leading-relaxed text-slate-700">{illustration.caption}</p>
+          )}
+
+          {legacyHighlights.length > 0 && (
+            <ul className="flex flex-wrap gap-2 pt-0.5">
+              {legacyHighlights.map((item, idx) => (
+                <li
+                  key={`hl-${idx}`}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-slate-50 px-2.5 py-1 text-[12px] font-medium text-slate-700"
+                >
+                  <Sparkles className="h-3 w-3 shrink-0 text-[#0071e3]" />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* 大屏剧场沉浸弹窗 */}
+      {safeSrc && !imageError && (
+        <dialog
+          ref={dialogRef}
+          aria-labelledby={dialogTitleId}
+          onClose={() => setZoomOpen(false)}
+          onPointerDown={(e) => {
+            pressedOutsideRef.current = e.target === dialogRef.current && isPointerOutsideDialog(e);
+          }}
+          onPointerUp={(e) => {
+            const shouldClose =
+              pressedOutsideRef.current && e.target === dialogRef.current && isPointerOutsideDialog(e);
+            pressedOutsideRef.current = false;
+            if (shouldClose) setZoomOpen(false);
+          }}
+          className="learn-motion-stage learn-mermaid-dialog m-auto max-h-[92dvh] w-[min(94vw,1040px)] overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-0 shadow-2xl backdrop:bg-slate-900/55 backdrop:backdrop-blur-xs"
+        >
+          <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3">
+            <h4 id={dialogTitleId} className="truncate text-[14px] font-semibold text-slate-900">
+              {hasStory && currentFrame
+                ? `${currentFrame.act_label} · 动画故事大屏剧场`
+                : illustration.alt || '场景科普插画'}
+            </h4>
+            <button
+              type="button"
+              onClick={() => setZoomOpen(false)}
+              aria-label="关闭大屏剧场弹窗"
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="max-h-[82dvh] overflow-y-auto bg-[#f8fafc]">
+            <div className="mx-auto max-w-4xl p-4">
+              <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+                <StoryStageCanvas
+                  src={safeSrc}
+                  alt={illustration.alt || '课程科普场景图解'}
+                  pins={pins}
+                  currentFrame={currentFrame}
+                  animate={animate}
+                  isLargeModal
+                  onImageError={() => setImageError(true)}
+                  onSelectPin={handleSelectPin}
+                />
+
+                {hasStory && currentFrame ? (
+                  <div className="space-y-3 border-t border-slate-100 bg-white px-5 py-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {frames.map((frame, idx) => (
+                          <button
+                            key={`modal-tab-${frame.id}`}
+                            type="button"
+                            onClick={() => jumpToFrame(idx)}
+                            aria-current={idx === safeFrameIdx || undefined}
+                            className={`cursor-pointer rounded-lg border px-2.5 py-1 text-[12px] font-medium transition ${
+                              idx === safeFrameIdx
+                                ? 'border-[#0071e3] bg-[#0071e3] text-white'
+                                : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                            }`}
+                          >
+                            {frame.short_tab}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => jumpToFrame(safeFrameIdx - 1)}
+                          aria-label="上一幕"
+                          className="grid h-7 w-7 cursor-pointer place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
+                        >
+                          <ChevronLeft className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={togglePlayback}
+                          className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-slate-200 px-2.5 text-[12px] font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                          <span>{isPlaying ? '暂停' : '自动播'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => jumpToFrame(safeFrameIdx + 1)}
+                          aria-label="下一幕"
+                          className="grid h-7 w-7 cursor-pointer place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
+                        >
+                          <ChevronRight className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <StoryDialogueBar frame={currentFrame} />
+
+                    <p className="text-[14px] leading-relaxed text-slate-800">
+                      {currentFrame.narration}
+                    </p>
+                  </div>
+                ) : (
+                  illustration.caption && (
+                    <p className="border-t border-slate-100 bg-white px-5 py-3 text-center text-[13px] text-slate-600">
+                      {illustration.caption}
+                    </p>
+                  )
+                )}
+              </div>
+            </div>
+          </div>
+        </dialog>
+      )}
+    </section>
+  );
+}
+
+/* ── 2. 黑话翻译官（支持点击翻面自测的大白话术语闪卡）──────────────────── */
+
+export interface PlainGlossarySectionProps {
+  items: VisualGlossaryItem[];
+}
+
+export function PlainGlossarySection({ items }: PlainGlossarySectionProps) {
+  const [hiddenMap, setHiddenMap] = useState<Record<number, boolean>>({});
+
+  if (!Array.isArray(items) || items.length === 0) return null;
+
+  const allHidden = items.every((_, idx) => Boolean(hiddenMap[idx]));
+
+  const toggleAll = () => {
+    if (allHidden) {
+      setHiddenMap({});
+      return;
+    }
+    const next: Record<number, boolean> = {};
+    items.forEach((_, idx) => {
+      next[idx] = true;
+    });
+    setHiddenMap(next);
+  };
+
+  return (
+    <section aria-label="先把黑话翻译成人话" className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <BookOpenText className="h-4 w-4 text-[#0071e3]" />
+          <h2 className="text-[16px] font-semibold tracking-tight text-slate-900">
+            先把黑话翻译成人话
+          </h2>
+        </div>
+        <button
+          type="button"
+          onClick={toggleAll}
+          className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-600 transition hover:border-[#0071e3]/40 hover:text-[#0071e3]"
+        >
+          {allHidden ? '👁️ 一键全部揭晓人话' : '🃏 盖住自测记忆（点击卡片翻开）'}
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 @[480px]:grid-cols-2">
+        {items.map((item, idx) => {
+          const isMasked = Boolean(hiddenMap[idx]);
+          return (
+            <button
+              key={`${item.term}-${idx}`}
+              type="button"
+              aria-pressed={!isMasked}
+              onClick={() =>
+                setHiddenMap((prev) => ({ ...prev, [idx]: !prev[idx] }))
+              }
+              className={`flex w-full cursor-pointer flex-col justify-between rounded-xl border p-3.5 text-left transition-all duration-300 ${
+                isMasked
+                  ? 'border-dashed border-[#0071e3]/35 bg-[#f4f9ff]/60 hover:border-[#0071e3] hover:bg-[#f4f9ff]'
+                  : 'border-slate-200/80 bg-slate-50/70 hover:border-slate-300/90 hover:bg-white'
+              }`}
+            >
+              <div className="w-full">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center rounded-md bg-[#0071e3]/10 px-2 py-0.5 text-[12px] font-semibold text-[#0071e3]">
+                    {item.term}
+                  </span>
+                  <span className="text-[11px] font-medium text-slate-400">
+                    {isMasked ? '点击翻面看人话' : '点击盖住'}
+                  </span>
+                </div>
+
+                {isMasked ? (
+                  <p className="mt-3 text-[13px] font-medium text-[#0071e3]">
+                    🤔 先想一想它用大白话怎么说？点我揭晓答案…
+                  </p>
+                ) : (
+                  <p className="learn-deck-card-enter mt-2 text-[13.5px] font-medium leading-relaxed text-slate-800">
+                    {item.plain}
+                  </p>
+                )}
+              </div>
+
+              {!isMasked && item.analogy && (
+                <p className="learn-deck-card-enter mt-2.5 w-full border-t border-slate-200/60 pt-2 text-[12px] leading-relaxed text-slate-500">
+                  <span className="font-medium text-slate-600">好比：</span>
+                  {item.analogy}
+                </p>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

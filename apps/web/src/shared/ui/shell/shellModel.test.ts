@@ -30,6 +30,12 @@ test("识别桌面、绘图、招聘和 PPT 上下文", () => {
     projectId: null,
     pathname: "/video/history"
   });
+  assert.deepEqual(parseShellContext("/learn/nodes/intro"), {
+    area: "learn",
+    appName: "AI 学习路径",
+    projectId: null,
+    pathname: "/learn/nodes/intro"
+  });
   assert.equal(parseShellContext("/ppt").area, "ppt-home");
   assert.deepEqual(parseShellContext("/ppt/p/project-1/studio"), {
     area: "ppt-project",
@@ -70,7 +76,7 @@ test("桌面菜单只包含可执行命令或分隔符", () => {
 });
 
 test("标准编辑与窗口菜单在不同模块保持稳定且都有真实命令", () => {
-  for (const pathname of ["/", "/diagram", "/recruit", "/ppt", "/ppt/p/p-1/studio"]) {
+  for (const pathname of ["/", "/diagram", "/recruit", "/video", "/learn", "/ppt", "/ppt/p/p-1/studio"]) {
     const menus = buildShellMenus(parseShellContext(pathname), {
       authenticated: true,
       fullscreen: false
@@ -215,8 +221,19 @@ test("访客 Spotlight 只展示应用入口与登录命令", () => {
     conversations: [{ conversation_id: "private", title: "不应泄露" }]
   });
 
-  assert.deepEqual(results.map((result) => result.kind), ["app", "app", "app", "login"]);
+  assert.deepEqual(results.map((result) => result.kind), ["app", "app", "app", "app", "login"]);
   assert.equal(results.some((result) => result.title === "不应泄露"), false);
+});
+
+test("前往菜单包含 AI 学习路径并在当前处于 learn 区域时禁用", () => {
+  const menus = buildShellMenus(parseShellContext("/learn"), {
+    authenticated: true,
+    fullscreen: false
+  });
+  const goMenu = menus.find((menu) => menu.id === "go");
+  const goLearn = goMenu?.items.find((item) => item.id === "go-learn");
+  assert.equal(goLearn?.href, "/learn");
+  assert.equal(goLearn?.disabled, true);
 });
 
 test("空查询时应用在前，最近工作按更新时间排序", () => {
@@ -227,8 +244,8 @@ test("空查询时应用在前，最近工作按更新时间排序", () => {
     conversations: []
   });
 
-  assert.deepEqual(results.slice(0, 3).map((result) => result.title), ["思维导图", "PPT 制作", "视频学习"]);
-  assert.deepEqual(results.slice(3).map((result) => result.title), ["新绘图", "旧项目"]);
+  assert.deepEqual(results.slice(0, 4).map((result) => result.title), ["思维导图", "PPT 制作", "视频学习", "AI 学习路径"]);
+  assert.deepEqual(results.slice(4).map((result) => result.title), ["新绘图", "旧项目"]);
 });
 
 test("菜单前缀检索跳过禁用项并从当前位置循环查找", () => {

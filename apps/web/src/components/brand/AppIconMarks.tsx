@@ -173,3 +173,96 @@ export function VideoAppIconMark({
     </svg>
   );
 }
+
+/** Shared AI Learning Path mark: an indigo-violet macOS tile with glowing path nodes and a wisdom sparkle. */
+export function LearnAppIconMark({
+  size,
+  width,
+  height,
+  ...props
+}: AppIconMarkProps) {
+  const uid = useId().replace(/:/g, "");
+  const bgId = `learn-bg-${uid}`;
+  const glossId = `learn-gloss-${uid}`;
+  const pathGlowId = `learn-path-${uid}`;
+  return (
+    <svg
+      viewBox="0 0 120 120"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      width={width ?? size}
+      height={height ?? size}
+      aria-hidden="true"
+      focusable="false"
+      {...props}
+    >
+      <defs>
+        <linearGradient id={bgId} x1="14" y1="8" x2="106" y2="114" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#6366F1" />
+          <stop offset="1" stopColor="#4338CA" />
+        </linearGradient>
+        <linearGradient id={glossId} x1="60" y1="4" x2="60" y2="62" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FFFFFF" stopOpacity="0.28" />
+          <stop offset="1" stopColor="#FFFFFF" stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id={pathGlowId} x1="28" y1="88" x2="90" y2="34" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#A5F3FC" />
+          <stop offset="0.55" stopColor="#FFFFFF" />
+          <stop offset="1" stopColor="#FDE047" />
+        </linearGradient>
+      </defs>
+      <rect x="4" y="4" width="112" height="112" rx="27" fill={`url(#${bgId})`} />
+      <rect x="4" y="4" width="112" height="112" rx="27" fill={`url(#${glossId})`} />
+      {/* Subtle roadmap grid rings */}
+      <circle cx="60" cy="62" r="36" stroke="#FFFFFF" strokeOpacity="0.12" strokeWidth="1.5" strokeDasharray="4 5" />
+      {/* Connecting learning path curve */}
+      <path
+        d="M32 85C34 65 51 67 60 58C69 49 69 36 86 35"
+        stroke="#1E1B4B"
+        strokeOpacity="0.25"
+        strokeWidth="9"
+        strokeLinecap="round"
+        transform="translate(0 3)"
+      />
+      <path
+        d="M32 85C34 65 51 67 60 58C69 49 69 36 86 35"
+        stroke={`url(#${pathGlowId})`}
+        strokeWidth="6.5"
+        strokeLinecap="round"
+      />
+      {/* Secondary branch */}
+      <path
+        d="M60 58C71 60 79 67 84 79"
+        stroke="#C7D2FE"
+        strokeOpacity="0.72"
+        strokeWidth="4"
+        strokeLinecap="round"
+        strokeDasharray="2 7"
+      />
+      {/* Path nodes */}
+      <circle cx="32" cy="85" r="10.5" fill="#312E81" fillOpacity="0.32" transform="translate(0 2.5)" />
+      <circle cx="32" cy="85" r="9.5" fill="#E0F2FE" stroke="#FFFFFF" strokeWidth="2.5" />
+      <circle cx="32" cy="85" r="3.5" fill="#4338CA" />
+
+      <circle cx="60" cy="58" r="11.5" fill="#312E81" fillOpacity="0.32" transform="translate(0 2.5)" />
+      <circle cx="60" cy="58" r="10.5" fill="#FFFFFF" />
+      <circle cx="60" cy="58" r="4.5" fill="#6366F1" />
+
+      <circle cx="84" cy="79" r="7.5" fill="#C7D2FE" fillOpacity="0.9" stroke="#FFFFFF" strokeWidth="2" />
+
+      {/* Summit node + AI wisdom sparkle */}
+      <circle cx="86" cy="35" r="13.5" fill="#312E81" fillOpacity="0.32" transform="translate(0 2.5)" />
+      <circle cx="86" cy="35" r="12.5" fill="#FFFFFF" />
+      <path
+        d="M86 24.5l2.6 6.8 6.9 2.7-6.9 2.7L86 43.5l-2.6-6.8-6.9-2.7 6.9-2.7L86 24.5Z"
+        fill="#F59E0B"
+      />
+      {/* Ambient micro sparkle */}
+      <path
+        d="M36 31l1.8 4.2 4.2 1.8-4.2 1.8L36 43l-1.8-4.2L30 37l4.2-1.8L36 31Z"
+        fill="#FDE047"
+        fillOpacity="0.92"
+      />
+    </svg>
+  );
+}

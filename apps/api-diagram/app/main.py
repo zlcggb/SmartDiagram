@@ -12,6 +12,8 @@ from app.api.routes_conversations import router as conversations_router
 from app.api.routes_diagrams import router as diagrams_router
 from app.api.routes_exports import router as exports_router
 from app.api.routes_knowledge import router as knowledge_router
+from app.api.routes_learn import router as learn_router
+from app.api.routes_models import router as models_router
 from app.api.routes_preferences import router as preferences_router
 from app.api.routes_platform_admin import router as platform_admin_router
 from app.api.routes_pricing import router as pricing_router
@@ -46,6 +48,8 @@ app.include_router(platform_admin_router, prefix=settings.API_PREFIX)
 app.include_router(pricing_router, prefix=settings.API_PREFIX)
 app.include_router(recruit_router, prefix=settings.API_PREFIX)
 app.include_router(talent_router, prefix=settings.API_PREFIX)
+app.include_router(learn_router, prefix=settings.API_PREFIX)
+app.include_router(models_router, prefix=settings.API_PREFIX)
 
 
 @app.on_event("startup")

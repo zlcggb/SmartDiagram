@@ -5,7 +5,7 @@
  * 接入新模块：在这里加一条记录 + 在路由里挂它的组件，无需改动导航与首页。
  */
 import type { LucideIcon } from 'lucide-react';
-import { BrainCircuit, Presentation, UsersRound, Video } from 'lucide-react';
+import { BrainCircuit, GraduationCap, Presentation, UsersRound, Video } from 'lucide-react';
 
 export interface ModuleRegistration {
   /** 路由路径（如 /diagram），导航高亮以此为前缀匹配 */
@@ -88,6 +88,21 @@ export const moduleRegistry: ModuleRegistration[] = [
       gradientFrom: '#3b82f6',
       gradientTo: '#1d4ed8',
       glowColor: 'rgba(59, 130, 246, 0.32)',
+    },
+  },
+  {
+    path: '/learn',
+    navLabel: 'AI 学习路径',
+    title: 'AI 学习路径',
+    tagline: '系统化前沿 AI 工程与 React / Python 全栈路线图',
+    description:
+      '独立业务模块：以交互式知识图谱串联 AI 工程、React 架构与 Python 后端核心节点，融合流式 AI 导师伴学、实战任务与智能测验闭环。',
+    highlights: ['可视化学习路径图谱', 'AI 导师实时伴学答疑', '实战任务与智能测验闭环'],
+    icon: GraduationCap,
+    accent: {
+      gradientFrom: '#6366f1',
+      gradientTo: '#8b5cf6',
+      glowColor: 'rgba(99, 102, 241, 0.34)',
     },
   },
 ];

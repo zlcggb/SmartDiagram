@@ -3,14 +3,15 @@ import { create } from "zustand";
 export const DESKTOP_PREFERENCES_KEY = "smartdiagram.desktop.preferences.v1";
 export const MODULE_ROUTES_SESSION_KEY = "smartdiagram.desktop.moduleRoutes.v1";
 
-export const KEEP_ALIVE_MODULES = ["/diagram", "/recruit", "/ppt", "/video"] as const;
+export const KEEP_ALIVE_MODULES = ["/diagram", "/recruit", "/ppt", "/video", "/learn"] as const;
 export type KeepAliveModulePath = (typeof KEEP_ALIVE_MODULES)[number];
 
 export const DEFAULT_MODULE_ROUTES: Record<KeepAliveModulePath, string> = {
   "/diagram": "/diagram",
   "/recruit": "/recruit",
   "/ppt": "/ppt",
-  "/video": "/video"
+  "/video": "/video",
+  "/learn": "/learn"
 };
 
 export function matchModulePath(pathname: string): KeepAliveModulePath | null {
@@ -49,7 +50,10 @@ export function parseModuleRoutes(raw: string | null): Record<KeepAliveModulePat
         : DEFAULT_MODULE_ROUTES["/ppt"],
       "/video": isValidModuleRoute("/video", source["/video"])
         ? source["/video"]
-        : DEFAULT_MODULE_ROUTES["/video"]
+        : DEFAULT_MODULE_ROUTES["/video"],
+      "/learn": isValidModuleRoute("/learn", source["/learn"])
+        ? source["/learn"]
+        : DEFAULT_MODULE_ROUTES["/learn"]
     };
   } catch {
     return { ...DEFAULT_MODULE_ROUTES };

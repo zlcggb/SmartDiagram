@@ -1,0 +1,886 @@
+/* ══════════════════════════════════════════════════
+   SmartDiagram AI 学习路径工作台 — 浅色 Apple / 开发者风格样式与 token
+   严格作用域限定于 .learn-shell，不污染全局与其他模块。
+   ══════════════════════════════════════════════════ */
+.learn-shell {
+  /* Apple 四级语义色彩令牌 + 开发者工作台高对比层级 */
+  --learn-system-primary: #1d1d1f;
+  --learn-system-secondary: #5e6168;
+  --learn-system-tertiary: #86868b;
+  --learn-system-quaternary: #e8e8ed;
+
+  --learn-canvas: #f5f5f7;
+  --learn-surface: #ffffff;
+  --learn-surface-muted: #f8f9fb;
+  --learn-surface-elevated: rgba(255, 255, 255, 0.88);
+  --learn-line: rgba(60, 60, 67, 0.13);
+  --learn-line-strong: rgba(60, 60, 67, 0.22);
+
+  --learn-accent: #4f46e5;
+  --learn-accent-hover: #4338ca;
+  --learn-accent-soft: rgba(79, 70, 229, 0.1);
+  --learn-blue: #0071e3;
+  --learn-blue-soft: rgba(0, 113, 227, 0.1);
+  --learn-green: #1d8348;
+  --learn-green-soft: rgba(29, 131, 72, 0.11);
+  --learn-amber: #a16207;
+  --learn-amber-soft: rgba(245, 158, 11, 0.12);
+  --learn-red: #dc2626;
+  --learn-red-soft: rgba(220, 38, 38, 0.1);
+
+  --learn-code-bg: #0f172a;
+  --learn-code-header: #1e293b;
+  --learn-code-border: rgba(148, 163, 184, 0.2);
+  --learn-code-text: #e2e8f0;
+  --learn-inline-code-bg: rgba(79, 70, 229, 0.08);
+  --learn-inline-code-text: #3730a3;
+
+  --learn-radius-sm: 10px;
+  --learn-radius-md: 14px;
+  --learn-radius-lg: 20px;
+  --learn-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.03);
+  --learn-shadow-md: 0 12px 32px rgba(15, 23, 42, 0.08), 0 2px 8px rgba(15, 23, 42, 0.04);
+  --learn-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --learn-font-sans: "SF Pro Text", "PingFang SC", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  --learn-font-display: "SF Pro Display", "PingFang SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  --learn-font-mono: "SF Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  background: var(--learn-canvas);
+  color: var(--learn-system-primary);
+  font-family: var(--learn-font-sans);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.learn-shell *,
+.learn-shell *::before,
+.learn-shell *::after {
+  box-sizing: border-box;
+}
+
+.learn-shell .learn-glass-header {
+  background: rgba(255, 255, 255, 0.84);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+}
+
+.learn-shell .learn-no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.learn-shell .learn-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.learn-shell .learn-panel-scroll {
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(15, 23, 42, 0.16) transparent;
+}
+
+.learn-shell .learn-panel-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.learn-shell .learn-panel-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.learn-shell .learn-panel-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(15, 23, 42, 0.16);
+  border-radius: 9999px;
+}
+
+.learn-shell .learn-panel-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(15, 23, 42, 0.28);
+}
+
+/* ── Markdown 知识精讲排版（.learn-markdown） ───────────────────────── */
+.learn-shell .learn-markdown {
+  color: #1f2937;
+  font-size: 14px;
+  line-height: 1.8;
+  word-break: break-word;
+}
+
+.learn-shell .learn-markdown > *:first-child {
+  margin-top: 0;
+}
+
+.learn-shell .learn-markdown > *:last-child {
+  margin-bottom: 0;
+}
+
+.learn-shell .learn-markdown h1,
+.learn-shell .learn-markdown h2,
+.learn-shell .learn-markdown h3,
+.learn-shell .learn-markdown h4 {
+  font-family: var(--learn-font-display);
+  color: #0f172a;
+  font-weight: 680;
+  letter-spacing: -0.016em;
+  line-height: 1.35;
+  margin-top: 1.45em;
+  margin-bottom: 0.6em;
+}
+
+.learn-shell .learn-markdown h1 {
+  font-size: 1.28rem;
+}
+
+.learn-shell .learn-markdown h2 {
+  font-size: 1.08rem;
+  padding-bottom: 0.35em;
+  border-bottom: 1px solid var(--learn-line);
+}
+
+.learn-shell .learn-markdown h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.96rem;
+}
+
+.learn-shell .learn-markdown h3::before {
+  content: "";
+  display: inline-block;
+  width: 3px;
+  height: 0.95em;
+  border-radius: 9999px;
+  background: var(--learn-blue);
+  flex-shrink: 0;
+}
+
+.learn-shell .learn-markdown p {
+  margin-top: 0;
+  margin-bottom: 0.9em;
+  color: #27303f;
+}
+
+.learn-shell .learn-markdown ul,
+.learn-shell .learn-markdown ol {
+  margin-top: 0;
+  margin-bottom: 0.95em;
+  padding-left: 1.35em;
+}
+
+.learn-shell .learn-markdown ul {
+  list-style-type: disc;
+}
+
+.learn-shell .learn-markdown ol {
+  list-style-type: decimal;
+}
+
+.learn-shell .learn-markdown li {
+  margin-bottom: 0.45em;
+  color: #27303f;
+}
+
+.learn-shell .learn-markdown li::marker {
+  color: #64748b;
+  font-weight: 600;
+}
+
+.learn-shell .learn-markdown li > p {
+  margin-bottom: 0.35em;
+}
+
+.learn-shell .learn-markdown strong {
+  font-weight: 660;
+  color: #0f172a;
+}
+
+.learn-shell .learn-markdown a {
+  color: var(--learn-blue);
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.learn-shell .learn-markdown a:hover {
+  text-decoration: underline;
+}
+
+.learn-shell .learn-markdown blockquote {
+  margin: 1em 0;
+  padding: 0.7em 1em;
+  border-left: 3px solid var(--learn-blue);
+  border-radius: 0 var(--learn-radius-sm) var(--learn-radius-sm) 0;
+  background: rgba(0, 113, 227, 0.05);
+  color: #334155;
+}
+
+.learn-shell .learn-markdown blockquote > p:last-child {
+  margin-bottom: 0;
+}
+
+.learn-shell .learn-markdown hr {
+  margin: 1.35em 0;
+  border: 0;
+  border-top: 1px solid var(--learn-line);
+}
+
+.learn-shell .learn-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1em 0;
+  font-size: 13px;
+  border: 1px solid var(--learn-line);
+  border-radius: var(--learn-radius-sm);
+  overflow: hidden;
+}
+
+.learn-shell .learn-markdown th,
+.learn-shell .learn-markdown td {
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid var(--learn-line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.learn-shell .learn-markdown th {
+  background: var(--learn-surface-muted);
+  font-weight: 600;
+  color: var(--learn-system-primary);
+}
+
+.learn-shell .learn-markdown tr:last-child td {
+  border-bottom: 0;
+}
+
+.learn-shell .learn-markdown img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 1rem auto;
+  border-radius: var(--learn-radius-md);
+  border: 1px solid var(--learn-line);
+  box-shadow: var(--learn-shadow-sm);
+}
+
+/* 行内代码 */
+.learn-shell .learn-markdown :not(pre) > code,
+.learn-shell .learn-inline-code {
+  font-family: var(--learn-font-mono);
+  font-size: 0.85em;
+  padding: 0.14em 0.42em;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.055);
+  color: #0f4c81;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+/* ── 高亮代码块表面与语法着色（.learn-code-surface） ───────────────────── */
+.learn-shell .learn-mono-label {
+  font-family: var(--learn-font-mono);
+}
+
+.learn-shell .learn-code-surface {
+  background: #0d1117;
+  padding: 0.72rem 0;
+  font-family: var(--learn-font-mono);
+  font-size: 12.25px;
+  line-height: 1.62;
+  color: #e6edf3;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+}
+
+.learn-shell .learn-code-surface::-webkit-scrollbar {
+  height: 6px;
+}
+
+.learn-shell .learn-code-surface::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.35);
+  border-radius: 9999px;
+}
+
+.learn-shell .learn-code-grid {
+  display: table;
+  min-width: 100%;
+  border-collapse: collapse;
+}
+
+.learn-shell .learn-code-row {
+  display: table-row;
+}
+
+.learn-shell .learn-code-row:hover {
+  background: rgba(148, 163, 184, 0.06);
+}
+
+.learn-shell .learn-code-ln {
+  display: table-cell;
+  width: 2.6rem;
+  min-width: 2.6rem;
+  padding: 0 0.75rem 0 0.55rem;
+  text-align: right;
+  color: #484f58;
+  font-variant-numeric: tabular-nums;
+  vertical-align: top;
+}
+
+.learn-shell .learn-code-line {
+  display: table-cell;
+  padding-right: 1rem;
+  white-space: pre;
+  tab-size: 2;
+}
+
+.learn-shell .learn-tok-keyword { color: #ff7b72; }
+.learn-shell .learn-tok-string { color: #a5d6ff; }
+.learn-shell .learn-tok-comment { color: #8b949e; font-style: italic; }
+.learn-shell .learn-tok-number { color: #79c0ff; }
+.learn-shell .learn-tok-type { color: #ffa657; }
+.learn-shell .learn-tok-function { color: #d2a8ff; }
+.learn-shell .learn-tok-property { color: #7ee787; }
+.learn-shell .learn-tok-decorator { color: #f2cc60; }
+.learn-shell .learn-tok-operator { color: #79c0ff; }
+.learn-shell .learn-tok-plain { color: #e6edf3; }
+
+/* 图谱网格底纹辅助类 */
+.learn-shell .learn-graph-canvas {
+  background-color: #f8fafc;
+  background-image: radial-gradient(rgba(148, 163, 184, 0.34) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* Mermaid 图解舞台与放大预览弹窗样式 */
+.learn-shell .learn-mermaid-stage {
+  min-height: 160px;
+}
+
+.learn-shell .learn-mermaid-stage svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+  margin: 0 auto;
+}
+
+.learn-shell .learn-mermaid-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.learn-shell .learn-mermaid-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.learn-shell .learn-mermaid-modal-stage svg {
+  max-width: 100%;
+  width: auto;
+  height: auto;
+  max-height: calc(86dvh - 128px);
+  display: block;
+  margin: 0 auto;
+}
+
+/* 可折叠参考代码抽屉平滑过渡 */
+.learn-shell .learn-collapsible {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.28s var(--learn-ease);
+}
+
+.learn-shell .learn-collapsible[data-open="true"] {
+  grid-template-rows: 1fr;
+}
+
+.learn-shell .learn-collapsible > div {
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* ── 场景科普分幕动画剧场动效 ─────────────────────────────────────────── */
+@keyframes learn-beam-dash {
+  to {
+    stroke-dashoffset: -34;
+  }
+}
+
+@keyframes learn-bubble-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes learn-story-pulse {
+  0%,
+  100% {
+    opacity: 0.92;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.learn-shell .learn-story-beam-line {
+  stroke-dasharray: 10 7;
+  animation: learn-beam-dash 0.95s linear infinite;
+}
+
+.learn-shell .learn-story-bubble-enter {
+  animation: learn-bubble-pop 0.34s var(--learn-ease) both;
+}
+
+.learn-shell .learn-story-pulse {
+  animation: learn-story-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes learn-story-ripple {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.72;
+  }
+  100% {
+    transform: scale(2.35);
+    opacity: 0;
+  }
+}
+
+.learn-shell .learn-story-camera {
+  will-change: transform;
+  transition: transform 860ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.learn-shell .learn-story-spotlight-pos {
+  transition: transform 820ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.learn-shell .learn-story-ripple {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: learn-story-ripple 1.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@keyframes learn-case-shot-enter {
+  from {
+    opacity: 0.25;
+    transform: scale(1.015);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes learn-case-callout-enter {
+  0% {
+    opacity: 0;
+    filter: blur(2px);
+    margin-top: 6px;
+  }
+
+  100% {
+    opacity: 1;
+    filter: blur(0);
+    margin-top: 0;
+  }
+}
+
+@keyframes learn-case-caption-enter {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes learn-case-kenburns-in {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+
+  100% {
+    transform: scale(1.045) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes learn-case-kenburns-left {
+  0% {
+    transform: scale(1.03) translate3d(1%, 0, 0);
+  }
+
+  100% {
+    transform: scale(1.055) translate3d(-1%, 0, 0);
+  }
+}
+
+@keyframes learn-case-kenburns-right {
+  0% {
+    transform: scale(1.03) translate3d(-1%, 0, 0);
+  }
+
+  100% {
+    transform: scale(1.055) translate3d(1%, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .learn-shell .learn-case-shot {
+    animation: learn-case-shot-enter 0.4s var(--learn-ease) both;
+  }
+
+  .learn-shell .learn-case-callout-enter {
+    animation: learn-case-callout-enter 0.42s var(--learn-ease) both;
+  }
+
+  .learn-shell .learn-case-caption-enter {
+    animation: learn-case-caption-enter 0.3s var(--learn-ease) both;
+  }
+
+  .learn-shell .learn-case-kb-in {
+    animation: learn-case-kenburns-in 6.5s ease-out forwards;
+  }
+
+  .learn-shell .learn-case-kb-left {
+    animation: learn-case-kenburns-left 6.5s ease-out forwards;
+  }
+
+  .learn-shell .learn-case-kb-right {
+    animation: learn-case-kenburns-right 6.5s ease-out forwards;
+  }
+}
+
+/* ── 动态文字荧光笔、幻灯滑入与 Mermaid 活电路动效 ────────────────────── */
+@keyframes learn-highlight-sweep {
+  from {
+    background-size: 0% 100%;
+  }
+  to {
+    background-size: 100% 100%;
+  }
+}
+
+@keyframes learn-deck-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes learn-arrow-nudge {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(4px);
+  }
+}
+
+.learn-shell .learn-deck-card-enter {
+  animation: learn-deck-slide-in 0.34s var(--learn-ease) both;
+}
+
+.learn-shell .learn-morph-arrow {
+  animation: learn-arrow-nudge 1.6s ease-in-out infinite;
+}
+
+.learn-shell .learn-kinetic-deck strong {
+  padding: 0.04em 0.28em;
+  border-radius: 5px;
+  color: #0f172a;
+  background-image: linear-gradient(
+    120deg,
+    rgba(0, 113, 227, 0.14) 0%,
+    rgba(16, 185, 129, 0.14) 100%
+  );
+  background-repeat: no-repeat;
+  background-position: 0 50%;
+  background-size: 100% 100%;
+  animation: learn-highlight-sweep 0.75s var(--learn-ease) both;
+}
+
+/* 让 Mermaid 静态流程图里的连线呈现流动电流质感 */
+.learn-shell .learn-mermaid-stage svg path.flowchart-link,
+.learn-shell .learn-mermaid-stage svg path.transition {
+  stroke-dasharray: 8 5;
+  animation: learn-beam-dash 1.35s linear infinite;
+}
+
+/* 桌面端右侧抽屉动态宽度（移动端维持全屏覆盖） */
+@media (min-width: 768px) {
+  .learn-shell .learn-drawer-panel {
+    width: var(--learn-drawer-width, 680px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .learn-shell *:not(.learn-motion-stage):not(.learn-motion-stage *),
+  .learn-shell *:not(.learn-motion-stage):not(.learn-motion-stage *)::before,
+  .learn-shell *:not(.learn-motion-stage):not(.learn-motion-stage *)::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ── AI 导师气泡富文本排版、响应式表格、Shiki 代码块与 KaTeX 公式（.learn-tutor-markdown） ── */
+.learn-shell .learn-tutor-markdown {
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.72;
+  color: #1f2937;
+}
+
+.learn-shell .learn-tutor-markdown h1 {
+  font-size: 1.12rem;
+  margin-top: 1em;
+  margin-bottom: 0.45em;
+}
+
+.learn-shell .learn-tutor-markdown h2 {
+  font-size: 1rem;
+  margin-top: 1.05em;
+  margin-bottom: 0.45em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--learn-line);
+}
+
+.learn-shell .learn-tutor-markdown h3 {
+  font-size: 0.92rem;
+  margin-top: 0.95em;
+  margin-bottom: 0.4em;
+  gap: 0.4rem;
+}
+
+.learn-shell .learn-tutor-markdown h4 {
+  font-size: 0.86rem;
+  margin-top: 0.8em;
+  margin-bottom: 0.35em;
+}
+
+.learn-shell .learn-tutor-markdown p {
+  margin-bottom: 0.65em;
+}
+
+.learn-shell .learn-tutor-markdown ul,
+.learn-shell .learn-tutor-markdown ol {
+  margin-bottom: 0.7em;
+  padding-left: 1.3em;
+}
+
+.learn-shell .learn-tutor-markdown li {
+  margin-bottom: 0.3em;
+}
+
+.learn-shell .learn-tutor-markdown blockquote {
+  margin: 0.75em 0;
+  padding: 0.55em 0.85em;
+  border-left: 3px solid var(--learn-blue);
+  border-radius: 0 var(--learn-radius-sm) var(--learn-radius-sm) 0;
+  background: rgba(0, 113, 227, 0.05);
+  color: #334155;
+  font-style: normal;
+}
+
+.learn-shell .learn-tutor-markdown hr {
+  margin: 1em 0;
+  border-top: 1px solid var(--learn-line);
+}
+
+/* 响应式表格容器（Sticky 表头 + 横向滚动 + 斑马纹 + 键盘滚动聚焦） */
+.learn-shell .learn-table-wrap {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: min(440px, 60vh);
+  margin: 0.75em 0;
+  border: 1px solid var(--learn-line);
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  container-type: inline-size;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(15, 23, 42, 0.16) transparent;
+}
+
+.learn-shell .learn-table-wrap:focus-visible {
+  outline: 2px solid var(--learn-blue);
+  outline-offset: 2px;
+}
+
+.learn-shell .learn-table-wrap::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.learn-shell .learn-table-wrap::-webkit-scrollbar-thumb {
+  background-color: rgba(15, 23, 42, 0.18);
+  border-radius: 9999px;
+}
+
+.learn-shell .learn-table-wrap table {
+  width: 100%;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  font-size: 12.25px;
+  line-height: 1.58;
+}
+
+.learn-shell .learn-table-wrap thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+
+.learn-shell .learn-table-wrap th {
+  background: #f8fafc;
+  color: #0f172a;
+  font-weight: 600;
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid var(--learn-line);
+  border-right: 1px solid rgba(60, 60, 67, 0.08);
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.learn-shell .learn-table-wrap td {
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid rgba(60, 60, 67, 0.08);
+  border-right: 1px solid rgba(60, 60, 67, 0.06);
+  text-align: left;
+  vertical-align: top;
+  color: #334155;
+  min-width: 9.5rem;
+}
+
+.learn-shell .learn-table-wrap th:last-child,
+.learn-shell .learn-table-wrap td:last-child {
+  border-right: 0;
+}
+
+.learn-shell .learn-table-wrap tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.learn-shell .learn-table-wrap tbody tr:nth-child(even) td {
+  background: #fbfcfd;
+}
+
+.learn-shell .learn-table-wrap tbody tr:hover td {
+  background: rgba(0, 113, 227, 0.035);
+}
+
+/* Streamdown 代码块深色 IDE 质感与防底行遮挡 */
+.learn-shell .learn-tutor-markdown [data-streamdown="code-block"] {
+  margin: 0.75em 0;
+  padding: 0;
+  gap: 0;
+  border-radius: 12px;
+  border: 1px solid rgba(30, 41, 59, 0.9);
+  background: #161b22;
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+}
+
+.learn-shell .learn-tutor-markdown [data-streamdown="code-block-header"] {
+  height: 2.15rem;
+  padding: 0 0.75rem;
+  border-bottom: 1px solid rgba(48, 54, 61, 0.85);
+  background: #161b22;
+  color: #94a3b8;
+  font-size: 11px;
+}
+
+.learn-shell .learn-tutor-markdown [data-streamdown="code-block-actions"] {
+  top: 0.35rem;
+  right: 0.5rem;
+  border: 1px solid rgba(71, 85, 105, 0.55);
+  background: rgba(30, 41, 59, 0.88);
+  border-radius: 8px;
+  padding: 2px 4px;
+}
+
+.learn-shell .learn-tutor-markdown [data-streamdown="code-block-actions"] button {
+  color: #cbd5e1;
+  border-radius: 6px;
+  padding: 3px 5px;
+}
+
+.learn-shell .learn-tutor-markdown [data-streamdown="code-block-actions"] button:hover {
+  color: #ffffff;
+  background: rgba(148, 163, 184, 0.16);
+}
+
+.learn-shell .learn-tutor-markdown [data-streamdown="code-block-body"] {
+  border: 0;
+  border-radius: 0;
+  background: #0d1117;
+  padding: 0.68rem 0.75rem 0.95rem;
+  font-family: var(--learn-font-mono);
+  font-size: 12px;
+  line-height: 1.62;
+  color: #e6edf3;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+}
+
+.learn-shell .learn-tutor-markdown [data-streamdown="code-block-body"]::-webkit-scrollbar {
+  height: 6px;
+  width: 6px;
+}
+
+.learn-shell .learn-tutor-markdown [data-streamdown="code-block-body"]::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.35);
+  border-radius: 9999px;
+}
+
+.learn-shell .learn-tutor-markdown [data-streamdown="code-block-body"] pre {
+  margin: 0;
+  background: transparent !important;
+}
+
+.learn-shell .learn-tutor-markdown [data-streamdown="code-block-body"] code > span::before {
+  color: #6e7681;
+  font-size: 11px;
+  width: 2rem;
+  margin-right: 0.85rem;
+}
+
+.learn-shell .learn-tutor-markdown [data-streamdown="inline-code"] {
+  font-family: var(--learn-font-mono);
+  font-size: 0.85em;
+  padding: 0.12em 0.38em;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.055);
+  color: #0f4c81;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.learn-shell .learn-tutor-markdown .katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.4rem 0.25rem;
+  margin: 0.6em 0;
+}
+
+.learn-shell .learn-tutor-markdown .katex {
+  font-size: 1.02em;
+}

@@ -3158,6 +3158,7 @@
 .mac-app-shell[data-area='ppt-home'] .mac-menu-bar,
 .mac-app-shell[data-area='recruit'] .mac-menu-bar,
 .mac-app-shell[data-area='video'] .mac-menu-bar,
+.mac-app-shell[data-area='learn'] .mac-menu-bar,
 body.has-ppt-focus-mode .mac-menu-bar {
   display: none !important;
 }
@@ -3166,6 +3167,7 @@ body.has-ppt-focus-mode .mac-menu-bar {
 .mac-app-shell[data-area='ppt-home'] .mac-app-content,
 .mac-app-shell[data-area='recruit'] .mac-app-content,
 .mac-app-shell[data-area='video'] .mac-app-content,
+.mac-app-shell[data-area='learn'] .mac-app-content,
 body.has-ppt-focus-mode .mac-app-content {
   top: 0 !important;
   inset: 0 0 0 !important;

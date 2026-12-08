@@ -638,6 +638,7 @@ function HelpWindow({
     { keys: "⌘ 2", label: "切换到 AI 招聘" },
     { keys: "⌘ 3", label: "切换到 PPT 制作" },
     { keys: "⌘ 4", label: "切换到视频学习" },
+    { keys: "⌘ 5", label: "切换到 AI 学习路径" },
     ...(area === "diagram" ? [
       { keys: "⌘ N", label: "新建绘图会话" },
       { keys: "⌘ O", label: "打开绘图历史" }
@@ -1040,7 +1041,8 @@ function AppShell() {
             item.href === "/diagram" ||
             item.href === "/recruit" ||
             item.href === "/ppt" ||
-            item.href === "/video";
+            item.href === "/video" ||
+            item.href === "/learn";
           const alreadyInSameModule = matchModulePath(location.pathname) === item.href;
           const targetHref = isRootModuleHref && !alreadyInSameModule
             ? resolveModuleRoute(item.href, useDesktopStore.getState().moduleLastRoutes)
@@ -1119,6 +1121,11 @@ function AppShell() {
         if (matchModulePath(location.pathname) !== "/video") {
           navigate(resolveModuleRoute("/video", useDesktopStore.getState().moduleLastRoutes));
         }
+      } else if (event.metaKey && key === "5") {
+        event.preventDefault();
+        if (matchModulePath(location.pathname) !== "/learn") {
+          navigate(resolveModuleRoute("/learn", useDesktopStore.getState().moduleLastRoutes));
+        }
       } else if (event.metaKey && key === "r" && context.area === "desktop") { event.preventDefault(); openWindow("recents"); }
       else if (event.metaKey && key === "n" && context.area === "diagram") { event.preventDefault(); runDiagramCommand("new-conversation"); }
       else if (event.metaKey && key === "o" && context.area === "diagram") { event.preventDefault(); runDiagramCommand("open-history"); }
@@ -1136,9 +1143,13 @@ function AppShell() {
     ? MODULE_ICONS["/diagram"]
     : context.area === "recruit"
       ? MODULE_ICONS["/recruit"]
-      : context.area === "ppt-home" || context.area === "ppt-project"
-        ? MODULE_ICONS["/ppt"]
-        : FinderIcon;
+      : context.area === "video"
+        ? MODULE_ICONS["/video"]
+        : context.area === "learn"
+          ? MODULE_ICONS["/learn"]
+          : context.area === "ppt-home" || context.area === "ppt-project"
+            ? MODULE_ICONS["/ppt"]
+            : FinderIcon;
   const menuBarArtworkSize = isDesktop ? 22 : 18;
 
   return (

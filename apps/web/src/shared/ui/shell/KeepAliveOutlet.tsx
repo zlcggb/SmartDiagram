@@ -17,6 +17,7 @@ import HomePage from "@/pages/home/HomePage";
 import { PptModule } from "@/features/ppt/PptModule";
 import { RecruitModule } from "@/features/recruit/RecruitModule";
 import { VideoModule } from "@/features/video/VideoModule";
+import { LearnModule } from "@/features/learn/LearnModule";
 import {
   KEEP_ALIVE_MODULES,
   matchModulePath,
@@ -28,7 +29,8 @@ const MODULE_COMPONENTS: Record<KeepAliveModulePath, ComponentType> = {
   "/diagram": DiagramWorkspace,
   "/recruit": RecruitModule,
   "/ppt": PptModule,
-  "/video": VideoModule
+  "/video": VideoModule,
+  "/learn": LearnModule
 };
 
 function parseRouteToLocation(route: string, fallbackKey: string): Location {
@@ -90,6 +92,12 @@ function FrozenModuleWindow({
   );
 
   useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent("smartdiagram:module-active", {
+        detail: { modulePath, active: isActive }
+      })
+    );
+
     const container = containerRef.current;
     if (!isActive && wasActiveRef.current) {
       // 切入后台：自动暂停容器内正在播放的音视频，并释放输入框焦点
@@ -118,7 +126,7 @@ function FrozenModuleWindow({
       return () => window.cancelAnimationFrame(frame);
     }
     wasActiveRef.current = isActive;
-  }, [isActive]);
+  }, [isActive, modulePath]);
 
   const ModuleComponent = MODULE_COMPONENTS[modulePath];
 

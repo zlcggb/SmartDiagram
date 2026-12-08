@@ -56,6 +56,9 @@ test("matchModulePath 准确识别业务模块前缀", () => {
   assert.equal(matchModulePath("/video"), "/video");
   assert.equal(matchModulePath("/video/history"), "/video");
   assert.equal(matchModulePath("/video-extra"), null);
+  assert.equal(matchModulePath("/learn"), "/learn");
+  assert.equal(matchModulePath("/learn/paths/ai-eng"), "/learn");
+  assert.equal(matchModulePath("/learn-extra"), null);
 });
 
 test("parseModuleRoutes 恢复各模块停留子路径并过滤非法值", () => {
@@ -66,6 +69,7 @@ test("parseModuleRoutes 恢复各模块停留子路径并过滤非法值", () =>
       JSON.stringify({
         "/video": "/video?analysis=bb2dc8837f58467292976b7f53e65efd",
         "/ppt": "/ppt/p/proj-1/studio",
+        "/learn": "/learn?path=ai-eng",
         "/recruit": "/other-app",
         "/diagram": 123
       })
@@ -74,8 +78,17 @@ test("parseModuleRoutes 恢复各模块停留子路径并过滤非法值", () =>
       "/diagram": "/diagram",
       "/recruit": "/recruit",
       "/ppt": "/ppt/p/proj-1/studio",
-      "/video": "/video?analysis=bb2dc8837f58467292976b7f53e65efd"
+      "/video": "/video?analysis=bb2dc8837f58467292976b7f53e65efd",
+      "/learn": "/learn?path=ai-eng"
     }
+  );
+  assert.deepEqual(
+    parseModuleRoutes(
+      JSON.stringify({
+        "/learn": "/learn-invalid"
+      })
+    ),
+    DEFAULT_MODULE_ROUTES
   );
 });
 
@@ -83,10 +96,12 @@ test("resolveModuleRoute 返回已记忆的子路径或默认根路径", () => {
   const routes = {
     ...DEFAULT_MODULE_ROUTES,
     "/video": "/video?analysis=123",
-    "/ppt": "/ppt/p/abc/structure"
+    "/ppt": "/ppt/p/abc/structure",
+    "/learn": "/learn?path=ai-eng&node=rag"
   };
   assert.equal(resolveModuleRoute("/video", routes), "/video?analysis=123");
   assert.equal(resolveModuleRoute("/ppt", routes), "/ppt/p/abc/structure");
+  assert.equal(resolveModuleRoute("/learn", routes), "/learn?path=ai-eng&node=rag");
   assert.equal(resolveModuleRoute("/diagram", routes), "/diagram");
   assert.equal(resolveModuleRoute("/", routes), "/");
 });

@@ -1,4 +1,4 @@
-export type ShellArea = "desktop" | "diagram" | "recruit" | "video" | "ppt-home" | "ppt-project";
+export type ShellArea = "desktop" | "diagram" | "recruit" | "video" | "learn" | "ppt-home" | "ppt-project";
 
 export type ShellAction =
   | "open-about"
@@ -137,6 +137,10 @@ function goMenu(context: ShellContext): ShellMenu {
       {
         ...navigateItem("go-video", "视频学习", "/video"),
         disabled: context.area === "video"
+      },
+      {
+        ...navigateItem("go-learn", "AI 学习路径", "/learn"),
+        disabled: context.area === "learn"
       }
     ]
   };
@@ -371,6 +375,14 @@ export function parseShellContext(pathname: string): ShellContext {
       pathname: normalizedPathname
     };
   }
+  if (normalizedPathname === "/learn" || normalizedPathname.startsWith("/learn/")) {
+    return {
+      area: "learn",
+      appName: "AI 学习路径",
+      projectId: null,
+      pathname: normalizedPathname
+    };
+  }
   if (normalizedPathname === "/ppt" || normalizedPathname === "/ppt/") {
     return {
       area: "ppt-home",
@@ -506,6 +518,13 @@ export function buildSpotlightResults(
       title: "视频学习",
       subtitle: "AI 视频总结、思维导图、双语字幕与互动测验",
       href: "/video"
+    },
+    {
+      id: "app-learn",
+      kind: "app",
+      title: "AI 学习路径",
+      subtitle: "系统化前沿 AI 工程与 React / Python 全栈路线图",
+      href: "/learn"
     }
   ];
 

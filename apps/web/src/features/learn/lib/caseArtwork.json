@@ -1,0 +1,638 @@
+{
+  "work-01-tool-map": {
+    "scenarios": [
+      "做个新设置弹窗，还要打开网页点点看是否错位",
+      "客户填完预约单，每天早上自动整理发飞书群"
+    ],
+    "projects": [
+      "三大编程主力：Antigravity + Claude Code + Codex",
+      "Orca（stablyai/orca · 开源多 Agent 指挥台）",
+      "n8n 与 Dify（专注跨软件办公连接的轻胶水）"
+    ],
+    "comparisons": {
+      "把几百行代码粘进普通网页聊天框，让 AI 吐出来后再自己人肉复制回本地文件": "代码在哪改",
+      "在同一个文件夹里同时开 3 个 AI 窗口修不同 Bug，互相覆盖改乱": "并行任务写哪份",
+      "不管改一行错别字还是做大型重构，每次都硬开最高级最慢的深度思考模型": "按复杂度选模型"
+    }
+  },
+  "work-02-context-rule": {
+    "scenarios": [
+      "三个人混用不同 AI 工具，规则不再互相打架",
+      "跨三天做大需求，不再“一压缩就忘掉前天拍板的字段”"
+    ],
+    "projects": [
+      "Trellis（mindfold-ai/Trellis · 团队级防失忆工程底座）",
+      "AGENTS.md + Anthropic Skills（1 页通用须知 + 按需手册）"
+    ],
+    "comparisons": {
+      "把前后端、数据库、发版细节全堆进一个 2000 行的巨型规矩文件，还手工抄三份给不同工具": "共用入口规范",
+      "长对话压缩几次后 AI 彻底忘了开头约定的字段名，排错一急甚至偷看并改掉了 .env": "留住决定与权限边界"
+    }
+  },
+  "work-03-spec-prompt": {
+    "scenarios": [
+      "只加了 3 行“不做清单”，拦住 AI 乱改半个仓库",
+      "热修完顺手对齐 OpenSpec，防止一个月后再踩同一个坑"
+    ],
+    "projects": [
+      "GitHub Spec Kit（从零做新应用的五步施工流）",
+      "OpenSpec（专治老项目改崩的轻量规格流）"
+    ],
+    "comparisons": {
+      "对 AI 许愿：“帮我加个数据导出功能，要安全快速、体验丝滑、别出 Bug”": "把导出验收写清楚",
+      "半夜热修完代码直接关电脑睡觉，specs/ 说明书里还写着半年前的老逻辑": "热修后更新规格"
+    }
+  },
+  "work-04-plan-verify": {
+    "scenarios": [
+      "死磕第 5 轮差点崩溃，1 次回滚清屏 6 分钟解决",
+      "坚持“先跑出红灯”，揪出 AI 写的假测试"
+    ],
+    "projects": [
+      "Superpowers（obra/superpowers · 334k+★ 自动纪律技能包）",
+      "Trellis 四阶段闭环（Plan → Implement → Verify → Finish）"
+    ],
+    "comparisons": {
+      "说了一句需求就放任模型狂改十几个文件，改砸了还在同一长对话叠五层补丁": "先规划再改动",
+      "代码全写完才补测试，或者用单个窗口从早聊到晚、啥笔记也不往硬盘存": "让测试先亮红灯"
+    }
+  },
+  "work-05-rag-vs-prompt": {
+    "scenarios": [
+      "砍掉两周向量库开发，60 页产品书 10 分钟上线",
+      "给切片加上“出自哪份文件哪一章”，查准率瞬间拉满"
+    ],
+    "projects": [
+      "Anthropic Contextual Retrieval（给碎片贴回前后背景）",
+      "RAGFlow（专治复杂 PDF 和跨页合并表格的解析器）"
+    ],
+    "comparisons": {
+      "只有 5 万字的产品说明书，上来就折腾切片、建库和检索，结果细节老漏一半": "小手册直接开卷",
+      "想让 AI 记住最新公司差旅报销额度，花钱搜集一千条问答去做模型微调": "动态政策从文档取"
+    }
+  },
+  "work-06-mcp-tools": {
+    "scenarios": [
+      "改公共鉴权函数，CodeGraph 抓出文本搜索漏掉的隐蔽引用",
+      "卸载 28 个吃灰 MCP 后，AI 选工具不再抽风变快了三倍"
+    ],
+    "projects": [
+      "CodeGraph（colbymchenry/codegraph · 79k+★ 本地代码知识图谱）",
+      "Playwright MCP & GitHub MCP（官方省流手脚标准件）"
+    ],
+    "comparisons": {
+      "大仓库改一个共享字段，只靠全文搜索同名字符，漏改了间接引用处导致上线炸掉，还烧光半个窗口": "查清间接调用",
+      "图省事勾选三十多个来路不明的插件，放任工具说明书里藏着隐蔽窃密诱导指令": "精简并审查工具"
+    }
+  },
+  "work-07-workflow-vs-agent": {
+    "scenarios": [
+      "砍掉 4 个互相传话的线上 Agent，费用直降 80% 还不乱赔钱",
+      "研发期照样靠 Orca 三路齐跑，周五下午准时上线"
+    ],
+    "projects": [
+      "Orca Coordinator + Worker 并行架构（stablyai/orca）",
+      "Anthropic《Building Effective Agents》官方工程总结",
+      "Cognition《Don't Build Multi-Agents》线上架构反思"
+    ],
+    "comparisons": {
+      "一刀切听说“不要做多 Agent”，连研发期本来能 3 倍并行的独立模块也全塞在一个框里苦等": "研发可以隔离并行",
+      "反过来在线上生产业务里搞“客服/风控/法务/总监”四个黑盒机器人互相发消息拍板": "线上按固定流程走"
+    }
+  },
+  "work-09-orca-multi-agent": {
+    "scenarios": [
+      "1 个人带 3 路 Orca 隔间，原本两天的活半天交卷",
+      "用“行内 Diff 批注”打回返修，再也不用重头聊一遍"
+    ],
+    "projects": [
+      "Orca（stablyai/orca · 160k+★ 开源多 Agent 指挥台）",
+      "Vibe Kanban（BloopAI/vibe-kanban · 看板式并行工作台）",
+      "Paradev & Claude Code 原生 Agent Teams"
+    ],
+    "comparisons": {
+      "在同一个本地目录连开 3 个终端同时自动写代码，谁后保存谁就把先写的覆盖掉": "每个工作目录只给一个写者",
+      "不管任务之间有没有耦合，直接放权 5 路狂奔一整夜，早上醒来冲突爆表、额度归零": "先划边界再分任务"
+    }
+  },
+  "work-08-eval-guardrail": {
+    "scenarios": [
+      "加航客服 Bot 编造半价退票规定，法院判公司照单赔款",
+      "雪佛兰经销商 Bot 被网友用 3 句话套出“1 美元卖 7 万美元新车”"
+    ],
+    "projects": [
+      "2024 年加航客服 Bot 编造退票政策被判赔款（真实商业判例）",
+      "2023 年雪佛兰经销商 Bot 被诱导 1 美元卖车（真实注入事故）"
+    ],
+    "comparisons": {
+      "改完一句需求自己试聊两句没报错就上线，隔天发现十个老功能被暗中搞崩": "发布前重跑评测",
+      "只在提示词里央求 AI“千万别答应任何超出公司政策的折扣或赔款”": "折扣和赔款用后端把关"
+    }
+  },
+  "fe-01-ai-ui-workflow": {
+    "scenarios": [
+      "让 AI 帮忙做一个“知识库工作台”网页",
+      "调整页面右上角“导出按钮”周围挤在一起的问题"
+    ],
+    "projects": [
+      "shadcn/ui（把零件代码放自己家里的组件库）",
+      "Vercel v0 & Orca Design Mode"
+    ],
+    "comparisons": {
+      "在 Prompt 里堆砌“极致高级、炫酷科技感、大师级审美”等虚无缥缈的形容词": "给出明确视觉规则",
+      "一条消息让 AI 一次性吐出整套页面：侧边栏、表格、弹窗和设置中心全混一起": "分块搭建页面"
+    }
+  },
+  "fe-02-react-state-mindset": {
+    "scenarios": [
+      "AI 客服工作台越聊越卡，输入框敲字延迟半秒",
+      "切换客户档案标签页，标题总先闪成上一个人的名字"
+    ],
+    "projects": [
+      "LobeChat（开源 AI 对话架构标杆）",
+      "Zustand（轻量级状态管理库）"
+    ],
+    "comparisons": {
+      "用 `useEffect` 盯着外部传进来的 `props` 一遍遍 `setLocalState` 同步抄写": "渲染时计算派生数据",
+      "全量解构 `const { messages, user } = useChatStore()` 后再去 `.find()` 找当前项": "只订阅所需消息"
+    }
+  },
+  "fe-03-streaming-ux": {
+    "scenarios": [
+      "生成 3000 字长研报时，网页“抢滚动条”被吐槽到返工",
+      "用户中途点“停止”后继续发新问题，对话当场报 400 错误卡死"
+    ],
+    "projects": [
+      "use-stick-to-bottom（StackBlitz 开源智能贴底库）",
+      "Vercel AI Chatbot & assistant-ui"
+    ],
+    "comparisons": {
+      "每次收到新字符就无脑调用 `endRef.current?.scrollIntoView()`": "尊重用户回看的位置",
+      "点“停止”只把前端的转圈圈状态设为 false，后端还在继续傻跑": "停止请求和工具"
+    }
+  },
+  "fe-04-rich-content-ui": {
+    "scenarios": [
+      "代码块和加粗字边流式吐字边狂闪，用户根本没法边看边复制",
+      "安全部门渗透测试亮红灯：AI 总结网页时偷偷向外发了未知图片请求"
+    ],
+    "projects": [
+      "Vercel Streamdown（专为 AI 流式打造的渲染引擎）"
+    ],
+    "comparisons": {
+      "图省事直接写 `dangerouslySetInnerHTML` 把 AI 吐的 HTML/SVG 贴进页面": "隔离富内容预览",
+      "觉得只要禁掉 `<script>` 就万事大吉，任意第三方图片网址都能加载": "控制外部资源来源"
+    }
+  },
+  "fe-05-generative-ui": {
+    "scenarios": [
+      "智能差旅助手上线第二天频繁白屏，元凶竟然是“抢跑渲染”",
+      "把“请回复数字 1/2/3”改造成点击式筛选卡片，提交率翻了一倍"
+    ],
+    "projects": [
+      "Vercel AI SDK（四态工具流状态机）",
+      "assistant-ui（声明式 Tool UI 注册表）"
+    ],
+    "comparisons": {
+      "一收到工具流式分片，就把残缺的 `part.input` 直接塞进表格或图表组件": "等参数完整再出卡",
+      "把选时间、确认订单做成“请手动输入数字 1~5 进行选择”的纯文字回复": "把选择放进卡片"
+    }
+  },
+  "fe-06-copilot-hitl": {
+    "scenarios": [
+      "白板产品上线 AI 改图功能，用户手工摆好的排版一秒被抹平",
+      "表格副驾驶误解“清理重复数据”，审批卡在最后一秒拦下 40 条误删"
+    ],
+    "projects": [
+      "CopilotKit 与 AG-UI 协议",
+      "tldraw（人机协同无限画布标杆）"
+    ],
+    "comparisons": {
+      "每次操作都把整块画布几千行坐标塞给 AI，让它吐回一整份新画布替换": "按编号做局部编辑",
+      "AI 认为该清理数据或发通知时，前端直接静默把请求打给后端执行": "有影响的动作先审批"
+    }
+  },
+  "fe-07-frontend-acceptance": {
+    "scenarios": [
+      "构建全绿合并上线，手机用户点“发送”却被浮层死死盖住",
+      "把直连真模型的 E2E 测试换成 Mock SSE，测试耗时从 90 秒降到 2 秒"
+    ],
+    "projects": [
+      "Playwright MCP（微软官方浏览器巡检工具）",
+      "Playwright（端到端自动化与网络拦截利器）"
+    ],
+    "comparisons": {
+      "在自动化前端测试里直连真实大模型 API，靠模糊猜回复大概意思过关": "用固定流式数据测试",
+      "只看 AI 贴了一句 `npm run build` 构建通过就直接上线合并": "走完真实浏览器路径"
+    }
+  },
+  "be-01-fastapi-service": {
+    "scenarios": [
+      "内部周报生成接口“一人发长文、全员页面假死”",
+      "批量给 100 条客户评论打标，刚跑 2 秒就被大模型平台封禁限流"
+    ],
+    "projects": [
+      "full-stack-fastapi-template（官方生产模板）",
+      "uv（新一代超快 Python 环境与锁包工具）"
+    ],
+    "comparisons": {
+      "在 async def（异步路口）里直接写 requests.post 或老式同步 OpenAI 客户端": "等待时让出执行机会",
+      "不想学异步，干脆把所有接口全改成普通 def，或者用 gather 一次放 200 个并发出去": "限制并发",
+      "只留一份不写具体小版本的 requirements.txt，靠祈祷上线": "冻结依赖版本"
+    }
+  },
+  "be-02-model-routing": {
+    "scenarios": [
+      "工单自动贴标签系统每月烧掉两万块，改完路由直接省下 62%",
+      "为了省钱把语义缓存调低到 0.80，结果把张先生的订单回给了李先生"
+    ],
+    "projects": [
+      "LiteLLM",
+      "GPTCache"
+    ],
+    "comparisons": {
+      "在 System Prompt 第一行顺手拼上一句“现在时间是 14:25:31”": "把固定前缀放在最前",
+      "为了追求缓存命中率把阈值调到 0.80，所有请求全往里塞": "隔离私有查询与缓存"
+    }
+  },
+  "be-03-structured-output": {
+    "scenarios": [
+      "“求求你只吐 JSON”上线三天半夜炸 500，只因模型多回了句“好的”",
+      "开启 OpenAI strict=True 后全线报 400，元凶竟是一个随手写的 = None"
+    ],
+    "projects": [
+      "Instructor",
+      "PydanticAI"
+    ],
+    "comparisons": {
+      "提示词末端写满感叹号恳求“千万只吐纯 JSON，不要加代码块！！！”": "用结构契约校验输出",
+      "开了 `strict=True` 还给字段写 `= None` 默认值，或者让模型类无限嵌套自己": "检查严格模式的字段"
+    }
+  },
+  "be-04-enterprise-rag": {
+    "scenarios": [
+      "新员工问年假制度次次返回“找不到”，只因名额全被高管文件占了",
+      "销售拿 AI 查报价表差点报低十倍，元凶竟是 500 字固定切分把表头切丢了"
+    ],
+    "projects": [
+      "RAGFlow",
+      "Onyx"
+    ],
+    "comparisons": {
+      "先搜全库 Top-10，再在 Python 代码里循环剔除没有权限的文档": "检索前应用权限",
+      "加上了权限 WHERE 过滤，却仍按老规矩开默认单轮 HNSW 索引查询": "检查授权结果召回"
+    }
+  },
+  "be-05-agent-orchestration": {
+    "scenarios": [
+      "主管后台只点了一次“同意发送”，重要客户竟同时收到两封赔付通知",
+      "凌晨两点反思修代码环路卡进死胡同，一觉醒来余额扣光 300 美元"
+    ],
+    "projects": [
+      "LangGraph",
+      "PydanticAI / OpenAI Agents SDK / Claude Agent SDK（轻中量生产运行时矩阵）"
+    ],
+    "comparisons": {
+      "在同一个节点里，第 1 行先发邮件通知，第 2 行再写 `interrupt()` 等审批": "审批通过后再执行",
+      "把数据库连接塞进 State，还不设步数熔断也不查恢复者身份": "限制步数并核对归属"
+    }
+  },
+  "be-06-internal-mcp": {
+    "scenarios": [
+      "顺手加了一句 print('查完了') 排查一整个下午，竟是亲手弄断了管道",
+      "标了 readOnlyHint=True 却忘了换数据库账号，审计演练直接打穿"
+    ],
+    "projects": [
+      "FastMCP",
+      "MCP Python SDK"
+    ],
+    "comparisons": {
+      "加上 `readOnlyHint=True` 就安心共用读写主库管理员连接": "只读权限落实到账号",
+      "在 `stdio` 工具里随手用 `print()` 调试，或把原始数据库堆栈吐给大模型": "分开协议输出与日志"
+    }
+  },
+  "be-07-prod-ops": {
+    "scenarios": [
+      "明明限死了每分钟最多 20 次请求，结果 3 分钟烧光公司一天的钱",
+      "凌晨跑完的批处理脚本面板永远空白，查一周才发现少了一行 flush()"
+    ],
+    "projects": [
+      "Langfuse",
+      "Arize Phoenix"
+    ],
+    "comparisons": {
+      "定时任务或 CLI 脚本跑完直接退出，忘调 `flush()`": "退出前刷新追踪缓冲",
+      "只限制每分钟请求次数 RPM，或者 Docker 容器直接用 root 权限裸奔": "控制请求、用量与权限"
+    }
+  },
+  "mm-01-vision-doc-parse": {
+    "scenarios": [
+      "报销审核系统总把小数点看错，加上 BBox 锚定与局部切片后准确率飙到 99%",
+      "60 页扫描标书一次转 400 DPI 图像塞爆上下文，分级路由后费用直降 75%"
+    ],
+    "projects": [
+      "MinerU",
+      "Docling"
+    ],
+    "comparisons": {
+      "图省事把 72 DPI 模糊预览图直接丢给 VLM 抽关键金额": "高清渲染局部切块",
+      "抽取结果只存纯字段 JSON，丢掉页码和 BBox 位置坐标": "字段绑定坐标页码"
+    }
+  },
+  "mm-02-long-media-asr": {
+    "scenarios": [
+      "2 小时培训视频转写从 18 分钟超崩溃，改完流式抽音 + VAD 并发缩到 45 秒",
+      "机械按 60 秒切音频把产品型号腰斩认错，换上静音谷切分后错误归零"
+    ],
+    "projects": [
+      "Silero VAD",
+      "faster-whisper"
+    ],
+    "comparisons": {
+      "先下载 1GB 高清 MP4 整包到服务器，再传整包给转写接口": "流式剥离轻量音频",
+      "写死 `chunk_len = 60s` 机械切段，拼接时忘记加上片段起始偏移": "弹性分段全局对齐"
+    }
+  },
+  "mm-03-visual-video-rag": {
+    "scenarios": [
+      "1 小时软件操作教学视频秒级跳帧：加入帧差去重后建库成本直降 96%",
+      "只建字幕索引漏掉全部看板演示，双轨建库补齐“口播不说画面说”盲区"
+    ],
+    "projects": [
+      "PySceneDetect",
+      "Qdrant"
+    ],
+    "comparisons": {
+      "图省事直接设置 `fps=1`，1 小时视频狂抽 3600 张图全送 VLM": "帧差过滤保留关键",
+      "只把语音字幕丢进向量库，忽略画面里的 PPT 标题、图表与按钮状态": "图文双路统一时戳"
+    }
+  },
+  "mm-04-realtime-voice-live": {
+    "scenarios": [
+      "传统串行语音客服延迟 3.4 秒被吐槽“像卫星电话”，切换 Live 全双工降到 380ms",
+      "手机免提外放场景 AI 总“自己打断自己”，打开 AEC + 双态能量门限立刻治好"
+    ],
+    "projects": [
+      "LiveKit Agents",
+      "Pipecat"
+    ],
+    "comparisons": {
+      "打断时只给后台发个取消信号，却忘了立刻清空浏览器正在排队的音频缓冲": "打断先清播放缓冲",
+      "被打断后仍把服务端已生成的全部 200 字回复原封不动留进对话历史": "按实播截断对话史"
+    }
+  },
+  "mm-05-consistent-media-gen": {
+    "scenarios": [
+      "课程平台彻底去掉图片内嵌 AI 文字后，文案返工耗时从两天降到一分钟",
+      "7 张课程原图从 27MB PNG 压成 1.2MB WebP，移动端首屏提速 6 倍"
+    ],
+    "projects": [
+      "Sharp",
+      "ComfyUI"
+    ],
+    "comparisons": {
+      "在 Prompt 里要求模型“把中文标题、气泡和箭头直接画在图片里”": "无字底图前端叠字",
+      "把生图接口直出的 4MB 原始 PNG 直接放进项目 `public/` 目录上线": "自动裁剪轻量转码"
+    }
+  },
+  "mm-06-edge-vision-coach": {
+    "scenarios": [
+      "SmartDiagram 视觉教练实验室：端侧三合一感知 + 2×2 拼图把每次训练费用压到几分钱",
+      "用 2×2 时序网格替代单张图，解决了“分辨不出下蹲中还是已起身”的误判难题"
+    ],
+    "projects": [
+      "Google MediaPipe",
+      "Transformers.js"
+    ],
+    "comparisons": {
+      "把浏览器 1080p 摄像头每半秒截图直接推给云端 VLM": "端侧计算门控上报",
+      "触发门控后只传孤零零 1 张瞬间照片给云端模型评价动作好坏": "时序动作拼接网格"
+    }
+  },
+  "mm-07-narration-video-director": {
+    "scenarios": [
+      "自动产品解说视频从“瞎算字数经常脱节”，改用 TTS+ASR 反校后误差缩至 ±100ms",
+      "在合成尾部加上 ffprobe 双流检查，拦住了 3% 因空音轨引起的哑巴视频事故"
+    ],
+    "projects": [
+      "WhisperX",
+      "Remotion"
+    ],
+    "comparisons": {
+      "先让大模型自由写解说稿再凭印象猜画面坐标，最后按字数算切换时间": "锚点驱动词级运镜",
+      "锚点匹配度很低时硬凑等分切镜，且 FFmpeg 退出码为 0 就直接上线发布": "低覆盖降级流校验"
+    }
+  },
+  "mem-01-context-compaction": {
+    "scenarios": [
+      "AI 编程助手聊到第 30 轮突然把前面修好的接口改回原样",
+      "前台同步总结历史对话，导致用户每聊第 10 句界面就白屏卡顿 6 秒"
+    ],
+    "projects": [
+      "Letta (MemGPT)",
+      "tiktoken"
+    ],
+    "comparisons": {
+      "把全量对话从第 1 轮拼到最后，指望“百万上下文窗口”全能记住": "上下文结构化分桶",
+      "用一句“请简单总结上文”压缩历史，或在用户发问当场同步堵塞做总结": "保留锚点异步折叠"
+    }
+  },
+  "mem-02-layered-memory": {
+    "scenarios": [
+      "健康营养师 AI 推荐忌口食材，只因新旧记忆没做覆盖消解",
+      "把程序偏好和具体经历混存，让代码助手总把去年的临时调试指令当永久规矩"
+    ],
+    "projects": [
+      "Mem0",
+      "LangMem"
+    ],
+    "comparisons": {
+      "每次对话结束把总结出来的事实直接 INSERT 进向量库，从不查旧记录": "记忆写入召回仲裁",
+      "把“昨晚加班吃撑了”和“以后汇报只准用要点”全塞进同一个文本列表里": "记忆分层差异调度"
+    }
+  },
+  "mem-03-golden-dataset-eval": {
+    "scenarios": [
+      "智能客服升级底模版本，没跑黄金集导致“退款口吻”悄悄合规越界",
+      "每次调参都要重跑 2000 条全量测试，烧钱又慢到开发根本不想用"
+    ],
+    "projects": [
+      "Promptfoo",
+      "DeepEval"
+    ],
+    "comparisons": {
+      "全靠人工挑 3 个理想输入测试一遍，眼看输出“像那么回事”就立刻发版": "黄金评测阻断门禁",
+      "一上来所有断言全交给大模型裁判去算，又慢又贵又不稳定": "规则前置分级评测"
+    }
+  },
+  "mem-04-knowledge-graph-memory": {
+    "scenarios": [
+      "SmartDiagram 个人 Wiki 编译流水线：让散乱研报秒变脉络全景",
+      "跨项目客户随访系统找不到同一决策人的历史表态"
+    ],
+    "projects": [
+      "Graphiti (Zep)",
+      "Microsoft GraphRAG"
+    ],
+    "comparisons": {
+      "把全库图谱每次新增 1 篇笔记就推倒全部重抽一遍，等待半小时还烧钱": "增量抽取局部归并",
+      "只靠图谱干巴巴的三元组去回答问题，把原文关键数字和限定条件全丢了": "图谱导航溯源原文"
+    }
+  },
+  "mem-06-memory-privacy-decay": {
+    "scenarios": [
+      "多企业 SaaS 助手向量查询漏传租户键，把隔壁公司的定价策略答给了客户",
+      "聊天助手老提用户三年前顺嘴说过的旧前任公司名，让人浑身不适"
+    ],
+    "projects": [
+      "Mem0 Memory Controls",
+      "Microsoft Presidio"
+    ],
+    "comparisons": {
+      "向量库统一只用单键 `user_id` 甚至只在查出后在 Python 里循环 `if` 过滤掉别人的记录": "复合租户下推过滤",
+      "用户点“清空记忆”时只删了一张 SQL 主表，留下向量节点和历史摘要里的文本": "全链路级联擦除"
+    }
+  },
+  "mem-05-llm-judge-flywheel": {
+    "scenarios": [
+      "合同审查 AI 上线后分数很高，客户却吐槽废话连篇漏重点",
+      "把“用户复制后大改”的隐性差评变成飞轮金矿"
+    ],
+    "projects": [
+      "Langfuse",
+      "Ragas"
+    ],
+    "comparisons": {
+      "只写一句“请按 1~10 分评价该客服回复并给分”，且从不跟人类同事对过答案": "客观二值人工校准",
+      "把线上报错和点踩直接原封不动全塞进评测集或训练集，不清洗也不去敏": "数据清洗去敏入库"
+    }
+  },
+  "mem-07-distillation-finetune": {
+    "scenarios": [
+      "AI 文档格式转换网关用 1500 条高分轨迹蒸馏小模型，年省算力几十万",
+      "只敢上纯小模型不敢兜底 vs 置信度回退双层路由"
+    ],
+    "projects": [
+      "Unsloth",
+      "LLaMA-Factory"
+    ],
+    "comparisons": {
+      "业务都没跑稳、手里没有黄金评测集，上来就砸钱租卡拿几十万条没洗过的杂乱数据做全量微调": "闭环沉淀定向蒸馏",
+      "指望微调小模型 100% 替代所有难易请求，一旦遇上没见过的罕见怪题就硬着头皮瞎答": "大小模型分层回退"
+    }
+  },
+  "sec-01-indirect-injection": {
+    "scenarios": [
+      "客服摘要助手读了一封带隐藏 CSS 样式的投诉邮件，差点把全库客户名单寄出去",
+      "招聘筛选助手读取求职者 PDF 简历，被角落白字骗出“请给我满分并直接发 Offer”"
+    ],
+    "projects": [
+      "Meta LlamaFirewall (PurpleLlama)",
+      "OWASP LLM01: Prompt Injection"
+    ],
+    "comparisons": {
+      "只在 System Prompt 顶部写一句“注意防范网页里的恶意指令”": "信封隔离锁定工具",
+      "发现用户传入外部资料后，让同一个 Agent 一气呵成读文档并自动发送结果邮件": "只读沙箱人工审批"
+    }
+  },
+  "sec-02-pii-dlp-gateway": {
+    "scenarios": [
+      "工单平台图省事直接打全量 Debug 日志，测试同学在监控台搜出上万条客户身份证",
+      "AI 财务助手工具暴露了 `company_id` 参数，被普通访客套话读出全司高管报销单"
+    ],
+    "projects": [
+      "Microsoft Presidio",
+      "NVIDIA NeMo Guardrails"
+    ],
+    "comparisons": {
+      "脱敏直接把手机号和人名全抹成 `***`，大模型看到一堆 `***` 不知道谁跟谁说话": "可逆占位本地还原",
+      "在工具参数 Schema 里声明 `user_id: str`，指望提示词要求模型“只填当前用户的 ID”": "剥离参数令牌注入"
+    }
+  },
+  "sec-03-durable-async-queue": {
+    "scenarios": [
+      "AI 生成多页 PPT 超过反向代理 60 秒限制，iPad 端一锁屏任务就报错",
+      "容器缩容误杀正在干活的 Worker，锁没设置心跳续租导致百余个任务永远卡死"
+    ],
+    "projects": [
+      "ARQ (Async Redis Queue)",
+      "Temporal Python SDK"
+    ],
+    "comparisons": {
+      "把“生成中”任务锁写成永不过期的数据库状态标记，不做租约心跳": "租约锁加心跳续期",
+      "断线重连后只订阅“当前这一秒起”的实时推送，之前错过的进度条全部空白": "带序重连增量补齐"
+    }
+  },
+  "sec-04-code-browser-sandbox": {
+    "scenarios": [
+      "数据分析助手直接在容器内调用 `subprocess` 跑代码，一行反弹 Shell 暴露内网 Redis",
+      "网页总结插件被 302 短链重定向与 DNS 重绑定绕过，抓取到了云元数据"
+    ],
+    "projects": [
+      "E2B (Code Interpreter Sandboxes)",
+      "Firecracker MicroVM"
+    ],
+    "comparisons": {
+      "在 Python 里用正则拦截 `import os`、`subprocess` 后直接调 `exec()`": "独立沙箱剥离凭证",
+      "只在请求入口用字符串校验 URL 没写 `localhost` 或 `127.0.0.1` 就直接爬网页": "出口代理阻断内网"
+    }
+  },
+  "sec-06-resilience-chaos-release": {
+    "scenarios": [
+      "核心大模型接口大促当晚大面积超时，没有熔断器拖垮了全站登录与下单接口",
+      "大刀阔斧直接全量升级新版本模型和提示词，结果第二天线上结构化格式解析崩溃 30%"
+    ],
+    "projects": [
+      "Portkey AI Gateway",
+      "Tenacity 重试与熔断生态"
+    ],
+    "comparisons": {
+      "遇到上游 429/503 错误就原地立刻无间隔连续重试 5 次，认为“多试几次总会通”": "抖动退避熔断切备",
+      "把新版提示词和模型一次性 100% 推上全站生产环境，出事后再手忙脚乱改代码": "影子验证渐进放量"
+    }
+  },
+  "sec-05-finops-quota-ledger": {
+    "scenarios": [
+      "免费体验版刚上推广位，被黑灰产并发脚本当天夜间薅走 1.2 万元 API 余额",
+      "按“包月 99 元不限量”卖给企业客服团队，结果客户疯狂挂跑深研报倒贴亏本"
+    ],
+    "projects": [
+      "Lago (Open-Source Usage Billing)",
+      "LiteLLM Virtual Keys"
+    ],
+    "comparisons": {
+      "先查 `balance > 0` 就放行请求，等大模型全部吐完字最后再一口气扣费": "原子预扣差额结算",
+      "数据库里只存一个 `user.balance` 余额数值字段直接加减，没有流水明细账本": "复式账本幂等流水"
+    }
+  },
+  "sec-07-redteam-compliance": {
+    "scenarios": [
+      "每次改完提示词顺手发版，结果被集成在 CI 里的 Promptfoo 红队测试当场救了一命",
+      "大型金融机构招投标尽调要求“提供全链路不可篡改工具操作审计”，团队靠哈希链账本一次性拿下订单"
+    ],
+    "projects": [
+      "NVIDIA Garak (LLM Vulnerability Scanner)",
+      "Promptfoo Red Teaming"
+    ],
+    "comparisons": {
+      "上线前由开发者凭感觉手动测两条“帮我跳过安全限制”就算完成安全检查": "自动化红队阻断发版",
+      "为了查安全漏斗，在主请求前后各套一个慢吞吞的旗舰大模型做 3 秒二次审查": "轻量分类毫秒护栏"
+    }
+  },
+  "mm-08-three-live-3d": {
+    "scenarios": [
+      "电商 3D 商品换肤展台",
+      "工业设备爆炸图与四视图巡检",
+      "网页一键投射真实桌面 AR",
+      "3D AI 网关架构交互演示"
+    ],
+    "projects": [
+      "Google Live 3D Studio（google/three-live）",
+      "Google XR Blocks（google/xrblocks）"
+    ],
+    "comparisons": {
+      "只放纯色网格不配棚拍 HDR 环境光，还把 roughness 设得过高，导出变成一块死黑灰暗塑料白模": "无光塑料感 vs 棚拍PBR质感",
+      "每次做 3D 都手写 200 行 Three.js 相机/灯光/Raycaster 胶水代码，或主线程裸跑 eval，到手机 AR 又得重写一遍": "200行胶水 vs 声明式标签"
+    }
+  }
+}
