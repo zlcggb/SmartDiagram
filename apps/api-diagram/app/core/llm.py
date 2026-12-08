@@ -44,6 +44,13 @@ AGENT_MODEL_ROUTING: dict[str, str] = {
     "charts":       os.getenv("MODEL_ROUTE_CHARTS")      or os.getenv("MODEL_ID") or "gpt-5.1",
     "infographic":  os.getenv("MODEL_ROUTE_INFOGRAPHIC") or os.getenv("MODEL_ID") or "gpt-5.1",
     "mindmap":      os.getenv("MODEL_ROUTE_MINDMAP")     or os.getenv("MODEL_ID") or "gpt-5.1",
+    "three_live":   os.getenv("MODEL_ROUTE_THREE_LIVE")  or os.getenv("MODEL_ID") or "gpt-5.1",
+    "three_live_vlm": (
+        os.getenv("MODEL_ROUTE_THREE_LIVE_VLM")
+        or os.getenv("MODEL_ROUTE_THREE_LIVE")
+        or os.getenv("MODEL_ID")
+        or settings.MODEL_ID
+    ),
 }
 
 
@@ -106,12 +113,43 @@ def create_llm(
     )
 
 
+_NON_CHAT_MODEL_MARKERS = (
+    "-tts",
+    "_tts",
+    "gpt-image",
+    "dall-e",
+    "imagen",
+    "midjourney",
+    "stable-diffusion",
+    "sora",
+    "veo",
+    "gpt-live",
+    "-live-",
+    "-realtime",
+    "whisper",
+    "transcribe",
+    "embedding",
+    "rerank",
+    "moderation",
+)
+
+
+def is_chat_capable_model_id(model_id: str) -> bool:
+    """Return True if model_id represents a text/multimodal chat endpoint."""
+    normalized = str(model_id or "").strip().lower()
+    if not normalized:
+        return False
+    if normalized.startswith("tts-"):
+        return False
+    return not any(marker in normalized for marker in _NON_CHAT_MODEL_MARKERS)
+
+
 _MODEL_CATALOG_CACHE: dict[str, object] = {"at": 0.0, "models": []}
 _MODEL_CATALOG_TTL_SECONDS = 300
 
 
-async def list_available_models() -> dict:
-    """Default model + models exposed by the configured OpenAI-compatible `/models` endpoint."""
+async def list_available_models(include_non_chat: bool = False) -> dict:
+    """Default model + chat-capable models exposed by the configured `/models` endpoint."""
 
     import time
 
@@ -132,8 +170,14 @@ async def list_available_models() -> dict:
         except Exception:
             remote = []
         _MODEL_CATALOG_CACHE.update({"at": time.monotonic(), "models": sorted(set(remote))})
-    models = list(dict.fromkeys([m for m in configured if m] + list(_MODEL_CATALOG_CACHE["models"])))
-    return {"default": default, "models": models}
+    all_models = list(dict.fromkeys([m for m in configured if m] + list(_MODEL_CATALOG_CACHE["models"])))
+    chat_models = [m for m in all_models if is_chat_capable_model_id(m)]
+    filtered_non_chat = [m for m in all_models if not is_chat_capable_model_id(m)]
+    return {
+        "default": default,
+        "models": all_models if include_non_chat else chat_models,
+        "filtered_non_chat_models": filtered_non_chat,
+    }
 
 
 def create_llm_from_state(state: dict, temperature: float = 0.3) -> BaseChatModel:
@@ -169,14 +213,15 @@ def create_llm_for_agent(
         # Auto-route by agent type
         chosen_model = AGENT_MODEL_ROUTING.get(agent_name, settings.MODEL_ID)
 
+    agent_timeouts = {
+        "drawio": settings.LLM_DRAWIO_REQUEST_TIMEOUT_SECONDS,
+        "three_live": settings.LLM_THREE_LIVE_REQUEST_TIMEOUT_SECONDS,
+        "three_live_vlm": settings.LLM_THREE_LIVE_REQUEST_TIMEOUT_SECONDS,
+    }
     return create_llm(
         model=chosen_model,
         api_key=config.get("api_key"),
         base_url=config.get("base_url"),
         temperature=temperature,
-        request_timeout=(
-            settings.LLM_DRAWIO_REQUEST_TIMEOUT_SECONDS
-            if agent_name == "drawio"
-            else settings.LLM_REQUEST_TIMEOUT_SECONDS
-        ),
+        request_timeout=agent_timeouts.get(agent_name, settings.LLM_REQUEST_TIMEOUT_SECONDS),
     )

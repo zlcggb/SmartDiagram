@@ -1,13 +1,10 @@
-import { useEffect, useMemo, useState, type ComponentType } from 'react';
+import { useMemo, useState, type ComponentType } from 'react';
 import {
   Activity,
-  AlertCircle,
-  CheckCircle,
   ChevronRight,
   Coins,
   Languages,
   LogOut,
-  Loader2,
   Moon,
   Palette,
   Settings2,
@@ -22,6 +19,7 @@ import { useChatStore } from '@/features/diagram/model/chatStore';
 import { useT } from '@/app/i18n';
 import OpsDashboard from '@/components/ops/OpsDashboard';
 import DiagramPreferencesPanel from './DiagramPreferencesPanel';
+import ModelAccessPanel from './ModelAccessPanel';
 import UserManagementPanel from './UserManagementPanel';
 import PricingPanel from './PricingPanel';
 import { canReadOps } from '@/shared/lib/config/enterpriseContext';
@@ -29,10 +27,11 @@ import { isAdminSession, type AuthSession } from '@/shared/lib/config/auth';
 import { useIsMobile } from '@/shared/hooks/useIsMobile';
 import { UserAvatar } from '@/features/profile/UserAvatar';
 
-type SettingsSection = 'appearance' | 'model' | 'preferences' | 'ops' | 'users' | 'pricing' | 'session';
+export type SettingsSection = 'appearance' | 'model' | 'preferences' | 'ops' | 'users' | 'pricing' | 'session';
 
 interface SettingsModalProps {
   open: boolean;
+  initialSection?: SettingsSection;
   authSession: AuthSession | null;
   onClose: () => void;
   onLogout: () => void;
@@ -48,32 +47,25 @@ interface NavItem {
 
 export default function SettingsModal({
   open,
+  initialSection,
   authSession,
   onClose,
   onLogout,
   onClearConversation,
 }: SettingsModalProps) {
-  const { modelConfig, setModelConfig, canvasMode, setCanvasMode } = useChatStore();
+  const { canvasMode, setCanvasMode } = useChatStore();
   const { t, locale, toggleLocale } = useT();
   const isMobile = useIsMobile();
   const isLight = canvasMode === 'light';
-  const [activeSection, setActiveSection] = useState<SettingsSection>('appearance');
-  const [apiKey, setApiKey] = useState(modelConfig?.api_key || '');
-  const [baseUrl, setBaseUrl] = useState(modelConfig?.base_url || '');
-  const [modelId, setModelId] = useState(modelConfig?.model_id || '');
-  const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
-  const [testError, setTestError] = useState('');
-
-  useEffect(() => {
+  const [activeSection, setActiveSection] = useState<SettingsSection>(initialSection || 'appearance');
+  const [prevResetKey, setPrevResetKey] = useState(`${open}:${initialSection || 'appearance'}`);
+  const resetKey = `${open}:${initialSection || 'appearance'}`;
+  if (resetKey !== prevResetKey) {
+    setPrevResetKey(resetKey);
     if (open) {
-      setActiveSection('appearance');
-      setApiKey(modelConfig?.api_key || '');
-      setBaseUrl(modelConfig?.base_url || '');
-      setModelId(modelConfig?.model_id || '');
-      setTestStatus('idle');
-      setTestError('');
+      setActiveSection(initialSection || 'appearance');
     }
-  }, [open, modelConfig]);
+  }
 
   const navItems = useMemo<NavItem[]>(() => {
     const items: NavItem[] = [
@@ -129,36 +121,6 @@ export default function SettingsModal({
 
   const activeItem = navItems.find((item) => item.id === activeSection) || navItems[0];
 
-  const handleTest = async () => {
-    setTestStatus('testing');
-    setTestError('');
-    try {
-      const url = (baseUrl || 'https://api.openai.com/v1').replace(/\/$/, '');
-      const res = await fetch(`${url}/models`, {
-        headers: { Authorization: `Bearer ${apiKey}` },
-        signal: AbortSignal.timeout(10000),
-      });
-      if (res.ok) {
-        setTestStatus('success');
-      } else {
-        setTestStatus('error');
-        setTestError(`HTTP ${res.status}: ${res.statusText}`);
-      }
-    } catch (e: unknown) {
-      setTestStatus('error');
-      setTestError(e instanceof Error ? e.message : t('settings.connectionFailed'));
-    }
-  };
-
-  const handleSave = () => {
-    setModelConfig({
-      api_key: apiKey.trim(),
-      base_url: baseUrl.trim(),
-      model_id: modelId.trim(),
-    });
-    onClose();
-  };
-
   if (!open) return null;
 
   const sidebarClass = isLight
@@ -170,12 +132,6 @@ export default function SettingsModal({
   const cardClass = isLight
     ? 'border-slate-200 bg-white'
     : 'border-slate-800 bg-slate-900/80';
-  const fieldClass = `w-full rounded-lg border px-3 py-2.5 text-sm outline-none transition-colors ${
-    isLight
-      ? 'border-slate-200 bg-slate-50 text-slate-900 placeholder:text-slate-400 focus:border-blue-400'
-      : 'border-slate-800 bg-slate-950 text-slate-100 placeholder:text-slate-600 focus:border-blue-500/60'
-  }`;
-  const labelClass = `mb-1.5 block text-[12px] font-semibold ${isLight ? 'text-slate-700' : 'text-slate-300'}`;
   const mutedClass = isLight ? 'text-slate-500' : 'text-slate-400';
   const subtleClass = isLight ? 'text-slate-600' : 'text-slate-400';
   const secondaryButtonClass = `inline-flex h-9 items-center justify-center rounded-lg border px-3 text-[12px] font-semibold transition-colors ${
@@ -256,75 +212,7 @@ export default function SettingsModal({
   );
 
   const renderModel = () => (
-    <div>
-      {renderSectionHeader(t('settings.modelTitle'), t('settings.modelDescription'))}
-      <div className={`rounded-lg border p-5 ${cardClass}`}>
-        <div className="grid gap-4">
-          <div>
-            <label className={labelClass}>{t('settings.apiKey')}</label>
-            <input
-              type="password"
-              value={apiKey}
-              onChange={(event) => setApiKey(event.target.value)}
-              placeholder="sk-..."
-              className={fieldClass}
-            />
-          </div>
-          <div>
-            <label className={labelClass}>{t('settings.baseUrl')}</label>
-            <input
-              type="text"
-              value={baseUrl}
-              onChange={(event) => setBaseUrl(event.target.value)}
-              placeholder="https://api.openai.com/v1"
-              className={fieldClass}
-            />
-          </div>
-          <div>
-            <label className={labelClass}>{t('settings.modelId')}</label>
-            <input
-              type="text"
-              value={modelId}
-              onChange={(event) => setModelId(event.target.value)}
-              placeholder="gpt-4o"
-              className={fieldClass}
-            />
-          </div>
-          {testStatus === 'success' && (
-            <div className={`flex items-center gap-2 rounded-lg px-3 py-2 text-xs ${isLight ? 'bg-emerald-50 text-emerald-700' : 'bg-emerald-500/10 text-emerald-200'}`}>
-              <CheckCircle className="h-4 w-4" />
-              {t('settings.connectionSuccess')}
-            </div>
-          )}
-          {testStatus === 'error' && (
-            <div className={`flex items-start gap-2 rounded-lg px-3 py-2 text-xs ${isLight ? 'bg-rose-50 text-rose-700' : 'bg-rose-500/10 text-rose-200'}`}>
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{testError}</span>
-            </div>
-          )}
-          <div className={`flex items-center justify-between border-t pt-4 ${isLight ? 'border-slate-100' : 'border-slate-800'}`}>
-            <button
-              type="button"
-              onClick={handleTest}
-              disabled={!apiKey.trim() || testStatus === 'testing'}
-              className={`${secondaryButtonClass} disabled:cursor-not-allowed disabled:opacity-50`}
-            >
-              {testStatus === 'testing'
-                ? <span className="inline-flex items-center gap-1.5"><Loader2 className="h-3.5 w-3.5 animate-spin" />{t('settings.testing')}</span>
-                : t('settings.testConnection')
-              }
-            </button>
-            <button
-              type="button"
-              onClick={handleSave}
-              className="inline-flex h-9 items-center justify-center rounded-lg bg-blue-600 px-4 text-[12px] font-semibold text-white shadow-sm shadow-blue-500/20 transition-colors hover:bg-blue-700"
-            >
-              {t('common.save')}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+    <ModelAccessPanel authSession={authSession} onClose={onClose} />
   );
 
   const renderSession = () => {

@@ -402,6 +402,7 @@ class StreamLoopGuard:
         self,
         max_events: int | None = None,
         max_agent_repeats: int | None = None,
+        max_token_chunks: int | None = None,
     ) -> None:
         self.max_events = max_events if max_events is not None else settings.RUNTIME_MAX_STREAM_EVENTS
         self.max_agent_repeats = (
@@ -409,15 +410,33 @@ class StreamLoopGuard:
             if max_agent_repeats is not None
             else settings.RUNTIME_MAX_AGENT_REPEATS
         )
+        self.max_token_chunks = (
+            max_token_chunks
+            if max_token_chunks is not None
+            else settings.RUNTIME_MAX_TOKEN_STREAM_CHUNKS
+        )
         self.event_count = 0
+        self.control_event_count = 0
+        self.token_chunk_count = 0
         self.chain_start_counts: dict[str, int] = defaultdict(int)
 
     def observe_event(self, event: dict[str, Any]) -> None:
         self.event_count += 1
-        if self.max_events > 0 and self.event_count > self.max_events:
+        kind = event.get("event")
+
+        # Token-level streaming frequency varies widely across providers (bundled vs per-token),
+        # so track it separately from graph control events to avoid false loop kills.
+        if kind == "on_chat_model_stream":
+            self.token_chunk_count += 1
+            if self.max_token_chunks > 0 and self.token_chunk_count > self.max_token_chunks:
+                raise RuntimeGuardError("Agent token stream chunk limit exceeded")
+            return
+
+        self.control_event_count += 1
+        if self.max_events > 0 and self.control_event_count > self.max_events:
             raise RuntimeGuardError("Agent stream event limit exceeded")
 
-        if event.get("event") == "on_chain_start":
+        if kind == "on_chain_start":
             name = str(event.get("name") or "")
             if name:
                 self.chain_start_counts[name] += 1
