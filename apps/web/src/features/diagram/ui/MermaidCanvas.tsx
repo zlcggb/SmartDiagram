@@ -22,6 +22,73 @@ const THEMES = [
 
 type ThemeId = (typeof THEMES)[number]['id'];
 
+let mermaidCanvasQueue: Promise<void> = Promise.resolve();
+let mermaidCanvasSeq = 0;
+
+const BLOCKED_SVG_TAGS = new Set(['script', 'iframe', 'object', 'embed', 'frame', 'frameset']);
+const SVG_URI_ATTRS = new Set(['href', 'xlink:href', 'src', 'action', 'formaction']);
+
+function cleanupMermaidRenderNodes(uniqueId: string): void {
+  document.getElementById(`d${uniqueId}`)?.remove();
+  document.getElementById(uniqueId)?.remove();
+}
+
+function sanitizeCanvasSvgSubtree(el: Element): void {
+  for (const attr of Array.from(el.attributes)) {
+    const name = attr.name.toLowerCase();
+    const localName = attr.localName.toLowerCase();
+    if (name.startsWith('on')) {
+      el.removeAttributeNode(attr);
+      continue;
+    }
+    if (SVG_URI_ATTRS.has(name) || SVG_URI_ATTRS.has(localName)) {
+      const compact = attr.value.replace(/\s+/g, '').toLowerCase();
+      if (/^(?:javascript|vbscript|data:text\/html):/.test(compact)) {
+        el.removeAttributeNode(attr);
+      }
+      continue;
+    }
+    if (name === 'style' && /(?:javascript|vbscript)\s*:|expression\s*\(|@import/i.test(attr.value)) {
+      el.removeAttributeNode(attr);
+    }
+  }
+
+  for (const child of Array.from(el.children)) {
+    const tag = child.tagName.toLowerCase();
+    if (BLOCKED_SVG_TAGS.has(tag)) {
+      child.remove();
+      continue;
+    }
+    if (tag === 'style' && /(?:javascript|vbscript)\s*:|expression\s*\(|@import/i.test(child.textContent ?? '')) {
+      child.remove();
+      continue;
+    }
+    sanitizeCanvasSvgSubtree(child);
+  }
+}
+
+function parseCanvasMermaidSvg(svgString: string): SVGSVGElement | null {
+  const trimmed = svgString.trim();
+  if (!trimmed) return null;
+
+  const xmlDoc = new DOMParser().parseFromString(trimmed, 'image/svg+xml');
+  let root: Element | null = null;
+  if (!xmlDoc.querySelector('parsererror') && xmlDoc.documentElement?.tagName.toLowerCase() === 'svg') {
+    root = xmlDoc.documentElement;
+  } else {
+    const htmlDoc = new DOMParser().parseFromString(trimmed, 'text/html');
+    const htmlSvg = htmlDoc.body.querySelector('svg');
+    if (htmlSvg && htmlSvg.tagName.toLowerCase() === 'svg') {
+      root = htmlSvg;
+    }
+  }
+
+  if (!root) return null;
+  sanitizeCanvasSvgSubtree(root);
+  const imported = document.importNode(root, true);
+  return imported.tagName.toLowerCase() === 'svg' ? (imported as unknown as SVGSVGElement) : null;
+}
+
 
 
 export default function MermaidCanvas() {
@@ -67,18 +134,6 @@ export default function MermaidCanvas() {
     }
   }, [canvasCode]);
 
-  // Re-initialize mermaid when theme changes
-  useEffect(() => {
-    mermaid.initialize({
-      startOnLoad: false,
-      theme,
-      securityLevel: 'loose',
-      fontFamily: '"Inter", "SF Pro Display", -apple-system, sans-serif',
-      flowchart: { curve: 'basis', padding: 15 },
-      sequence: { actorMargin: 50, messageMargin: 40 },
-    });
-  }, [theme]);
-
   // Auto-switch Mermaid theme when canvasMode changes
   useEffect(() => {
     setTheme(canvasMode === 'dark' ? 'dark' : 'default');
@@ -118,32 +173,40 @@ export default function MermaidCanvas() {
     error,
   ]);
 
-  // Render mermaid
+  // Render mermaid (串行队列 + 自增 ID + 精确清理，杜绝 StrictMode 与跨模块配置竞态)
   useEffect(() => {
     if (!codeToRender) return;
     if (!containerRef.current) return;
 
-    let tempDiv: HTMLDivElement | null = null;
+    let cancelled = false;
 
-    const render = async () => {
+    const runTask = mermaidCanvasQueue.then(async () => {
+      if (cancelled || !containerRef.current) return;
+
       try {
         let code = normalizeMermaidCode(codeToRender);
 
         // Handle streaming code: slice out incomplete trailing line to minimize syntax errors
         if (isStreaming) {
           const lines = code.split('\n');
-          // If the last line is likely incomplete (doesn't end with newline in stream), discard it for parsing
           if (!codeToRender.endsWith('\n') && lines.length > 1) {
             code = lines.slice(0, -1).join('\n').trim();
           }
-          // 自动补全残缺的闭合块（如 opt/alt/loop 缺少 end），防止流式解析语法错
           code = balanceBlocks(code);
         }
 
         if (code.startsWith('[') || code.startsWith('{')) return;
-        
-        // Skip rendering if there are too few lines to form a valid diagram
         if (code.split('\n').length < 2) return;
+
+        mermaid.initialize({
+          startOnLoad: false,
+          theme,
+          securityLevel: 'loose',
+          htmlLabels: true,
+          fontFamily: '"Inter", "SF Pro Display", -apple-system, sans-serif',
+          flowchart: { htmlLabels: true, curve: 'basis', padding: 15 },
+          sequence: { actorMargin: 50, messageMargin: 40 },
+        });
 
         const stabilizedCode = stabilizeMermaidFlowchartEdgeLabels(code);
         const candidateCodes = stabilizedCode && stabilizedCode !== code
@@ -154,83 +217,70 @@ export default function MermaidCanvas() {
         let renderedCode = code;
         let lastError: unknown = null;
         for (let attempt = 0; attempt < candidateCodes.length; attempt++) {
+          if (cancelled) return;
           const candidateCode = candidateCodes[attempt];
+          const id = `mermaid-canvas-${++mermaidCanvasSeq}-${attempt}`;
           try {
-            // 创建临时 DOM 节点限制 Mermaid 的渲染行为，防止其在全局 body 产生残留炸弹报错
-            // 注意：不能用 display:none — Mermaid v11 内部需要容器参与布局计算（getBBox/firstChild），
-            // display:none 会导致 "Cannot read properties of null" 崩溃
-            tempDiv = document.createElement('div');
-            tempDiv.id = `mermaid-temp-holder-${Date.now()}-${attempt}`;
-            tempDiv.style.position = 'absolute';
-            tempDiv.style.left = '-9999px';
-            tempDiv.style.top = '-9999px';
-            tempDiv.style.visibility = 'hidden';
-            document.body.appendChild(tempDiv);
-
-            const id = `mermaid-${Date.now()}-${attempt}`;
-            const rendered = await mermaid.render(id, candidateCode, tempDiv);
+            const rendered = await mermaid.render(id, candidateCode);
             svg = rendered.svg;
             renderedCode = candidateCode;
             break;
           } catch (renderError) {
             lastError = renderError;
           } finally {
-            if (tempDiv && document.body.contains(tempDiv)) {
-              document.body.removeChild(tempDiv);
-            }
-            tempDiv = null;
+            cleanupMermaidRenderNodes(id);
           }
         }
+
+        if (cancelled) return;
 
         if (!svg) {
           throw lastError || new Error('Mermaid render failed');
         }
-        
+
+        const parsedSvg = parseCanvasMermaidSvg(svg);
+        if (!parsedSvg) {
+          throw new Error('Mermaid returned an empty SVG');
+        }
+
+        const visibleElementCount = parsedSvg.querySelectorAll('g,path,rect,text,polygon,circle,ellipse,line').length;
+        if (visibleElementCount === 0) {
+          throw new Error('Mermaid SVG has no visible elements');
+        }
+
+        parsedSvg.style.maxWidth = 'none';
+        parsedSvg.style.height = 'auto';
+
         if (containerRef.current) {
-          containerRef.current.innerHTML = svg;
+          containerRef.current.replaceChildren(parsedSvg);
           if (!isStreaming && renderedCode !== code) {
             setCanvasCode(renderedCode);
             setEditorCode(renderedCode);
           }
-          setError(null); // Clear errors on success
-          
-          // Only reset pan & zoom if this is the first rendering pass or final render
+          setError(null);
+
           if (!hasRendered || !isStreaming) {
             setHasRendered(true);
             setScale(1);
             setTranslate({ x: 0, y: 0 });
           }
-          
-          const svgEl = containerRef.current.querySelector('svg');
-          if (!svgEl) {
-            throw new Error('Mermaid returned an empty SVG');
-          }
-          const visibleElementCount = svgEl.querySelectorAll('g,path,rect,text,polygon,circle,ellipse,line').length;
-          if (visibleElementCount === 0) {
-            throw new Error('Mermaid SVG has no visible elements');
-          }
-          svgEl.style.maxWidth = 'none';
-          svgEl.style.height = 'auto';
         }
-      } catch (e: any) {
+      } catch (e: unknown) {
+        if (cancelled) return;
         console.warn('[MermaidCanvas] Intermediate parse/render error (ignored during streaming):', e);
-        // Only trigger UI error state if NOT streaming to ensure fluid visual transitions
         if (!isStreaming) {
-          setError(e.message || 'Mermaid render failed');
-          // 清空残留的半渲染 SVG，防止错误状态下显示空白
-          if (containerRef.current) containerRef.current.innerHTML = '';
+          const message = e instanceof Error && e.message ? e.message : 'Mermaid render failed';
+          setError(message);
+          containerRef.current?.replaceChildren();
         }
-      } finally {
-        // 销毁临时挂载节点
-        if (tempDiv && document.body.contains(tempDiv)) {
-          document.body.removeChild(tempDiv);
-        }
-        // 双重保障：强制清除 Mermaid 偶尔在 body 遗留的 dmermaid 临时容器，杜绝红炸弹在全局堆积
-        const rogueDivs = document.querySelectorAll('div[id^="dmermaid"]');
-        rogueDivs.forEach(div => div.remove());
       }
+    });
+
+    mermaidCanvasQueue = runTask.catch(() => undefined);
+
+    return () => {
+      cancelled = true;
     };
-    render();
   // hasRendered 仅在 effect 内部用于条件判断（是否重置 pan/zoom），不应作为触发依赖
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isStreaming, codeToRender, theme, canvasRenderRevision]);
