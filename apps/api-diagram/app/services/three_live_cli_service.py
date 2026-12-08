@@ -14,8 +14,17 @@ from typing import Any, Literal
 
 from app.core.config import settings
 
-_REPO_ROOT = Path(__file__).resolve().parents[4]
-_NODE_CLI_SCRIPT = _REPO_ROOT / "apps" / "web" / "node_modules" / "three-live" / "dist" / "three-live-cli.js"
+def _resolve_repo_root(module_file: str | Path = __file__) -> Path | None:
+    parents = Path(module_file).resolve().parents
+    return parents[4] if len(parents) > 4 else None
+
+
+_REPO_ROOT = _resolve_repo_root()
+_NODE_CLI_SCRIPT: Path | None = (
+    _REPO_ROOT / "apps" / "web" / "node_modules" / "three-live" / "dist" / "three-live-cli.js"
+    if _REPO_ROOT is not None
+    else None
+)
 _CACHE_DIR = Path.home() / ".cache" / "three-live"
 _ALLOWED_TARGET_FORMATS = {"glb", "usdz"}
 _SAFE_ENV_KEYS = ("PATH", "HOME", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL", "LC_CTYPE", "USER", "LOGNAME")
@@ -63,7 +72,7 @@ def _resolve_cli_command() -> list[str] | None:
             return [str(best)]
 
     node_bin = shutil.which("node")
-    if node_bin and _is_executable_file(node_bin) and _NODE_CLI_SCRIPT.is_file():
+    if node_bin and _is_executable_file(node_bin) and _NODE_CLI_SCRIPT is not None and _NODE_CLI_SCRIPT.is_file():
         return [node_bin, str(_NODE_CLI_SCRIPT)]
 
     return None

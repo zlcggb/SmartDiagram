@@ -190,6 +190,29 @@ def test_resolve_cli_command_falls_back_to_node_dist(
     assert three_live_cli_service._resolve_cli_command() == [str(fake_node), str(fake_script)]
 
 
+def test_resolve_repo_root_handles_shallow_container_path() -> None:
+    assert (
+        three_live_cli_service._resolve_repo_root("/app/app/services/three_live_cli_service.py")
+        is None
+    )
+
+
+def test_resolve_cli_command_handles_missing_node_script(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(settings, "THREE_LIVE_CLI_BIN", "")
+    monkeypatch.setattr(three_live_cli_service, "_CACHE_DIR", tmp_path / "missing-cache")
+
+    fake_node = tmp_path / "node"
+    fake_node.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake_node.chmod(0o755)
+
+    monkeypatch.setattr(shutil, "which", lambda name: str(fake_node) if name == "node" else None)
+    monkeypatch.setattr(three_live_cli_service, "_NODE_CLI_SCRIPT", None)
+
+    assert three_live_cli_service._resolve_cli_command() is None
+
+
 def test_validate_scene_returns_graceful_skip_when_cli_unavailable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
