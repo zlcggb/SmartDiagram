@@ -11,6 +11,7 @@ DIAGRAM_ENGINE_TYPES = {
     "charts",
     "drawio",
     "infographic",
+    "three_live",
 }
 
 OFFICE_ARTIFACT_TYPES = {
@@ -39,7 +40,30 @@ ARTIFACT_TYPES: dict[str, dict[str, Any]] = {
         "default_exports": ["html", "json"],
         "label": "网页分析稿",
     },
+    "three_live": {
+        "family": "diagram",
+        "artifact_type": "three_live",
+        "engine_type": "three_live",
+        "task_type": "scene_3d",
+        "agent_node": "three_live_agent",
+        "output_format": "three_live_script",
+        "validator": "three_live_script",
+        "default_exports": ["js", "png", "glb", "usdz", "json"],
+        "label": "3D 空间场景 (Three-Live)",
+    },
 }
+
+
+def is_three_live_artifact(engine_type: str | None) -> bool:
+    """Return whether an engine type is the experimental Three-Live 3D scene."""
+
+    return engine_type == "three_live"
+
+
+def has_custom_export_catalog(engine_type: str | None) -> bool:
+    """Return whether an engine registers custom export formats in ARTIFACT_TYPES."""
+
+    return bool(engine_type and engine_type in ARTIFACT_TYPES)
 
 
 def is_office_artifact(engine_or_type: str | None) -> bool:

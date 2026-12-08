@@ -8,6 +8,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from app.state.state import AgentState
 from app.core.llm import create_llm_for_agent, extract_text_content
 from app.agents.catalog import ENGINE_TO_TASK, TASK_TO_ENGINE, get_task_for_engine
+from app.core.config import settings
 from app.core.logger import logger
 import re
 
@@ -43,6 +44,13 @@ ENGINE_DESCRIPTIONS = {
         "Best for infographic-style storytelling, visual summaries, KPI posters, executive one-pagers, "
         "and polished presentation templates. Output: AntV Infographic DSL."
     ),
+    "three_live": (
+        "Best ONLY for physical 3D hardware/mechanical exploded views, product/electronic structural "
+        "assemblies, physical room/booth/data-center rack spatial layouts, and AR-ready 3D models "
+        "(GLB/USDZ). Do NOT use for abstract software architecture, microservice topologies, "
+        "workflows, or UML (route those to 'drawio', 'flow', or 'mermaid'). "
+        "Output: controlled Three.js scene script."
+    ),
     "html_email": (
         "Best for enterprise HTML emails, approval notices, executive updates, blueprint reviews, "
         "and communication-ready office artifacts. Output: governed HTML artifact DSL for email."
@@ -58,6 +66,14 @@ ENGINE_DESCRIPTIONS = {
 
 HIDDEN_ROUTER_ENGINES = {"html_email", "web_report_html"}
 
+
+def _get_hidden_router_engines() -> set[str]:
+    """Compute hidden engines at runtime so feature flags take effect dynamically."""
+    hidden = set(HIDDEN_ROUTER_ENGINES)
+    if not settings.ENABLE_THREE_LIVE_CANVAS:
+        hidden.add("three_live")
+    return hidden
+
 TASK_ROUTING_HINTS = {
     "data_chart": [
         "数据图表", "图表", "柱状图", "折线图", "饼图", "面积图", "散点图", "雷达图",
@@ -70,7 +86,7 @@ TASK_ROUTING_HINTS = {
         "pipeline", "agent flow", "状态机", "state machine", "编排", "泳道图", "flowchart",
     ],
     "architecture": [
-        "架构图", "系统架构", "技术架构", "部署图", "云架构", "基础设施图", "网络拓扑",
+        "架构图", "系统架构", "技术架构", "微服务架构", "部署图", "云架构", "基础设施图", "网络拓扑",
         "拓扑图", "cloud architecture", "deployment diagram", "infrastructure diagram",
         "network topology",
     ],
@@ -86,6 +102,11 @@ TASK_ROUTING_HINTS = {
     ],
     "infographic": [
         "信息图", "海报", "kpi海报", "一页报告", "宣传图", "visual summary", "infographic",
+    ],
+    "scene_3d": [
+        "3d场景", "三维场景", "爆炸图", "爆炸拆解", "结构拆解", "硬件拆解",
+        "装配图", "立体装配", "机械结构", "空间沙盘", "立体模型", "3d模型",
+        "three.js", "three-live", "usdz", "glb", "ar预览", "exploded view", "3d assembly",
     ],
     "html_email": [
         "html 邮件", "html邮件", "邮件模板", "企业邮件", "审批邮件", "通知邮件",
@@ -120,6 +141,10 @@ EXPLICIT_MAPPINGS = {
     "@topology": "drawio",
     "@infographic": "infographic",
     "@infograph": "infographic",
+    "@3d": "three_live",
+    "@three-live": "three_live",
+    "@three_live": "three_live",
+    "@scene_3d": "three_live",
     "@html_email": "html_email",
     "@email": "html_email",
     "@mail": "html_email",
@@ -135,13 +160,14 @@ def detect_task_from_keywords(text: str, current_task: str = "") -> str | None:
     if not lowered:
         return None
 
+    hidden_engines = _get_hidden_router_engines()
     scores: dict[str, int] = {}
-    for agent, keywords in TASK_ROUTING_HINTS.items():
-        if agent in HIDDEN_ROUTER_ENGINES:
+    for task, keywords in TASK_ROUTING_HINTS.items():
+        if TASK_TO_ENGINE.get(task) in hidden_engines:
             continue
         score = sum(1 for keyword in keywords if keyword in lowered)
         if score > 0:
-            scores[agent] = score
+            scores[task] = score
 
     if not scores:
         return None
@@ -176,10 +202,12 @@ async def router_node(state: AgentState) -> dict:
                 if isinstance(part, dict) and part.get("type") == "text"
             )
 
+    hidden_engines = _get_hidden_router_engines()
+
     if text_content:
         content_lower = text_content.lower().strip()
         for tag, agent_name in sorted(EXPLICIT_MAPPINGS.items(), key=lambda x: len(x[0]), reverse=True):
-            if agent_name in HIDDEN_ROUTER_ENGINES:
+            if agent_name in hidden_engines:
                 continue
             if tag in content_lower:
                 cleaned = re.sub(
@@ -216,7 +244,7 @@ async def router_node(state: AgentState) -> dict:
     # If there is history (multi-turn conversation) and a current active engine,
     # default to continuing with the current engine unless a keyword strongly matches another agent.
     # This short-circuits the LLM router call to save 3-10 seconds.
-    if current_engine and current_engine in ENGINE_DESCRIPTIONS:
+    if current_engine and current_engine in ENGINE_DESCRIPTIONS and current_engine not in hidden_engines:
         is_multi_turn = len(messages) > 1 or current_code
         if is_multi_turn and (not keyword_task or keyword_task == current_task):
             logger.info(f"⏱️ Router (multi-turn continuation) took {_time.time()-_t0:.1f}s → {current_engine}")
@@ -232,12 +260,12 @@ async def router_node(state: AgentState) -> dict:
         return {"task_type": keyword_task, "engine_type": engine_type, "intent": engine_type}
 
     # 3. LLM-based intent classification
-    visible_engine_keys = [key for key in ENGINE_DESCRIPTIONS if key not in HIDDEN_ROUTER_ENGINES]
+    visible_engine_keys = [key for key in ENGINE_DESCRIPTIONS if key not in hidden_engines]
     desc_text = "\n".join(f"- '{k}': {ENGINE_DESCRIPTIONS[k]}" for k in visible_engine_keys)
     response_keywords = "', '".join(visible_engine_keys)
 
     context_hint = ""
-    if current_engine:
+    if current_engine and current_engine not in hidden_engines:
         context_hint = f"\nCURRENT ACTIVE ENGINE: {current_engine}\nCURRENT ACTIVE TASK: {current_task or get_task_for_engine(current_engine)}\nIf the user's request is a follow-up, edit, or refinement of the current diagram, prefer the current engine unless they clearly want something different.\n"
 
     system_prompt = f"""You are the SmartDiagram Router.
@@ -282,6 +310,7 @@ def route_decision(
     "charts_agent",
     "drawio_agent",
     "infographic_agent",
+    "three_live_agent",
     "office_artifact_agent",
     "general_agent",
 ]:
@@ -294,6 +323,7 @@ def route_decision(
         "charts": "charts_agent",
         "drawio": "drawio_agent",
         "infographic": "infographic_agent",
+        "three_live": "three_live_agent",
         "html_email": "office_artifact_agent",
         "web_report_html": "office_artifact_agent",
         "general": "general_agent",

@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  Box,
   Brain,
   Code2,
   FileText,
@@ -11,6 +12,8 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { DiagramEngineType, DiagramTaskType } from '@/types/diagram';
+
+export const ENABLE_THREE_LIVE_CANVAS = import.meta.env.VITE_ENABLE_THREE_LIVE_CANVAS !== 'false';
 
 export type DiagramAgentId = Exclude<DiagramEngineType, 'general'>;
 
@@ -128,6 +131,18 @@ export const DIAGRAM_AGENTS: DiagramAgentMeta[] = [
     color: '#fb923c',
     Icon: FileText,
     hidden: true,
+  },
+  {
+    id: 'three_live',
+    taskType: 'scene_3d',
+    label: '3D 空间场景 (实验)',
+    desc: '硬件爆炸拆解 / 机械装配 / 物理空间沙盘',
+    engineLabel: 'Three-Live',
+    prefix: '@three-live ',
+    dotClass: 'bg-sky-400',
+    color: '#38bdf8',
+    Icon: Box,
+    hidden: !ENABLE_THREE_LIVE_CANVAS,
   },
 ];
 

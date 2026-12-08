@@ -12,6 +12,7 @@ ENGINE_LABELS: dict[str, str] = {
     "charts": "ECharts 数据图表",
     "drawio": "Draw.io 架构图",
     "infographic": "信息图",
+    "three_live": "3D 空间场景 (Three-Live)",
     "html_email": "HTML 邮件",
     "web_report_html": "HTML 网页分析稿",
     "general": "通用助手",

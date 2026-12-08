@@ -100,6 +100,10 @@ services:
       - EXPORT_REDIS_QUEUE=${EXPORT_REDIS_QUEUE:-smartdiagram:queue:exports}
       - KNOWLEDGE_INGESTION_REDIS_QUEUE=${KNOWLEDGE_INGESTION_REDIS_QUEUE:-smartdiagram:knowledge:ingestion}
       - LANGCHAIN_TRACING_V2=false
+      - ENABLE_THREE_LIVE_CANVAS=${ENABLE_THREE_LIVE_CANVAS:-true}
+      - THREE_LIVE_CLI_ENABLED=${THREE_LIVE_CLI_ENABLED:-false}
+      - THREE_LIVE_VLM_CHECK_ENABLED=${THREE_LIVE_VLM_CHECK_ENABLED:-false}
+      - THREE_LIVE_CLI_TIMEOUT_SECONDS=${THREE_LIVE_CLI_TIMEOUT_SECONDS:-15}
       - PPT_INTERNAL_API_SECRET=${PPT_INTERNAL_API_SECRET:?Set PPT_INTERNAL_API_SECRET to a long random value}
     volumes:
       # local ObjectStorage 必须与独立 worker 共享；生产可改用 S3 兼容存储。
@@ -131,6 +135,10 @@ services:
       - EXPORT_REDIS_QUEUE=${EXPORT_REDIS_QUEUE:-smartdiagram:queue:exports}
       - KNOWLEDGE_INGESTION_REDIS_QUEUE=${KNOWLEDGE_INGESTION_REDIS_QUEUE:-smartdiagram:knowledge:ingestion}
       - WORKER_JOB_LOCK_TTL_SECONDS=${WORKER_JOB_LOCK_TTL_SECONDS:-1800}
+      - ENABLE_THREE_LIVE_CANVAS=${ENABLE_THREE_LIVE_CANVAS:-true}
+      - THREE_LIVE_CLI_ENABLED=${THREE_LIVE_CLI_ENABLED:-false}
+      - THREE_LIVE_VLM_CHECK_ENABLED=${THREE_LIVE_VLM_CHECK_ENABLED:-false}
+      - THREE_LIVE_CLI_TIMEOUT_SECONDS=${THREE_LIVE_CLI_TIMEOUT_SECONDS:-15}
       - PPT_INTERNAL_API_SECRET=${PPT_INTERNAL_API_SECRET:?Set PPT_INTERNAL_API_SECRET to a long random value}
     volumes:
       - knowledgedata:/app/storage
@@ -154,6 +162,7 @@ services:
         NODE_IMAGE: ${NODE_IMAGE:-node:22-bookworm-slim}
         NGINX_IMAGE: ${NGINX_IMAGE:-nginx:stable-alpine}
         VITE_PUBLIC_FILE_BASE: ${VITE_PUBLIC_FILE_BASE:-https://file-smartdiagram.unilumin-gtm.com}
+        VITE_ENABLE_THREE_LIVE_CANVAS: ${VITE_ENABLE_THREE_LIVE_CANVAS:-true}
     container_name: smartdiagram-web
     restart: always
     depends_on:

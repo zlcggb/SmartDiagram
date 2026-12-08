@@ -18,6 +18,7 @@ DEFAULT_SCOPES = [
     "tool:diagram",
     "tool:office",
     "export:basic",
+    "export:3d",
     "knowledge:read",
     "knowledge:write",
     "template:read",
@@ -37,6 +38,9 @@ EXPORT_FORMAT_SCOPES = {
     "html": "export:basic",
     "markdown": "export:basic",
     "eml": "export:email",
+    "js": "export:basic",
+    "glb": "export:3d",
+    "usdz": "export:3d",
 }
 
 

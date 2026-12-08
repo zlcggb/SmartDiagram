@@ -7,7 +7,7 @@
 import { Suspense, lazy, useRef, useEffect, useState } from 'react';
 import { useChatStore } from '@/features/diagram/model/chatStore';
 import { useIsMobile } from '@/shared/hooks/useIsMobile';
-import { Loader2 } from 'lucide-react';
+import { Box, Loader2 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { ReactFlowProvider } from 'reactflow';
@@ -30,6 +30,7 @@ const ChartsCanvas = lazy(() => import('@/features/diagram/ui/ChartsCanvas'));
 const DrawioCanvas = lazy(() => import('@/features/diagram/ui/DrawioCanvas'));
 const InfographicCanvas = lazy(() => import('@/features/diagram/ui/InfographicCanvas'));
 const ArtifactCanvas = lazy(() => import('@/features/diagram/ui/ArtifactCanvas'));
+const ThreeLiveCanvas = lazy(() => import('@/features/diagram/ui/ThreeLiveCanvas'));
 
 /* ── Live Timer for Canvas ── */
 function CanvasLiveTimer() {
@@ -188,6 +189,8 @@ function CanvasPanelInner() {
       case 'html_email':
       case 'web_report_html':
         return <Suspense fallback={<CanvasLoader />}><ArtifactCanvas /></Suspense>;
+      case 'three_live':
+        return <Suspense fallback={<CanvasLoader />}><ThreeLiveCanvas /></Suspense>;
       default:
         return (
           <div className={`w-full h-full flex items-center justify-center p-10 transition-colors duration-300 ${canvasMode === 'light' ? 'bg-white text-slate-800 border border-slate-200' : 'bg-slate-950 text-slate-300'}`}>
@@ -207,7 +210,7 @@ function CanvasPanelInner() {
           canvasMode === 'light'
             ? 'border-slate-200 bg-slate-50/80 text-slate-800'
             : 'border-slate-800 bg-slate-900/60 text-slate-200'
-        } backdrop-blur-md`} style={{ zIndex: 20 }}>
+        } backdrop-blur-md`} style={{ zIndex: 40 }}>
           <div className="flex items-center gap-2 text-xs font-semibold">
             <span className={`w-2 h-2 rounded-full ${agentDot}`} />
             {getTaskDisplayName(canvasTask)}
@@ -318,16 +321,25 @@ function AINodeOptimizeOverlay() {
 
   if (!selectedNode) return null;
 
-  if (selectedNode.type !== 'mindmap' && selectedNode.type !== 'flow') return null;
+  if (selectedNode.type !== 'mindmap' && selectedNode.type !== 'flow' && selectedNode.type !== 'three_live') return null;
+
+  const isThreeLive = selectedNode.type === 'three_live';
 
   const handleSend = () => {
     if (!inputVal.trim()) return;
-    const prompt = t('canvas.nodeEditPrompt', {
-      agent: selectedNode.type === 'mindmap' ? 'mindmap' : 'flow',
-      text: selectedNode.text,
-      id: selectedNode.id,
-      instruction: inputVal.trim(),
-    });
+    const instruction = inputVal.trim();
+    const prompt = isThreeLive
+      ? t('canvas.meshEditPrompt', {
+          text: selectedNode.text,
+          id: selectedNode.id,
+          instruction,
+        })
+      : t('canvas.nodeEditPrompt', {
+          agent: selectedNode.type === 'mindmap' ? 'mindmap' : 'flow',
+          text: selectedNode.text,
+          id: selectedNode.id,
+          instruction,
+        });
     window.dispatchEvent(new CustomEvent('send-ai-message', { detail: { text: prompt } }));
     setInputVal('');
     setSelectedNode(null);
@@ -340,9 +352,11 @@ function AINodeOptimizeOverlay() {
     }
   };
 
-  const badgeColor = selectedNode.type === 'mindmap' 
-    ? 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400' 
-    : 'bg-blue-500/10 border-blue-500/30 text-blue-600 dark:text-blue-400';
+  const badgeColor = selectedNode.type === 'mindmap'
+    ? 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400'
+    : isThreeLive
+      ? 'bg-sky-500/10 border-sky-500/30 text-sky-600 dark:text-sky-400'
+      : 'bg-blue-500/10 border-blue-500/30 text-blue-600 dark:text-blue-400';
 
   return (
     <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-40 w-full max-w-lg px-4 sd-slide-up">
@@ -351,13 +365,23 @@ function AINodeOptimizeOverlay() {
       }`}>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 overflow-hidden mr-2">
-            <span className="flex h-1.5 w-1.5 relative shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-indigo-500"></span>
+            {isThreeLive ? (
+              <Box className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+            ) : (
+              <span className="flex h-1.5 w-1.5 relative shrink-0">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-indigo-500"></span>
+              </span>
+            )}
+            <span className={`text-[10px] font-semibold uppercase tracking-wider shrink-0 ${canvasMode === 'light' ? 'text-slate-500' : 'text-slate-400'}`}>
+              {isThreeLive ? t('canvas.meshEditTitle') : t('canvas.localEdit')}
             </span>
-            <span className={`text-[10px] font-semibold uppercase tracking-wider shrink-0 ${canvasMode === 'light' ? 'text-slate-500' : 'text-slate-400'}`}>{t('canvas.localEdit')}</span>
             <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${badgeColor} truncate`}>
-              {selectedNode.type === 'mindmap' ? t('canvas.mindmap') : t('canvas.flowchart')}: {selectedNode.text}
+              {selectedNode.type === 'mindmap'
+                ? t('canvas.mindmap')
+                : isThreeLive
+                  ? t('canvas.threeLive')
+                  : t('canvas.flowchart')}: {selectedNode.text}
             </span>
           </div>
           <button
@@ -379,7 +403,7 @@ function AINodeOptimizeOverlay() {
             value={inputVal}
             onChange={(e) => setInputVal(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={t('canvas.nodeEditPlaceholder')}
+            placeholder={isThreeLive ? t('canvas.meshEditPlaceholder') : t('canvas.nodeEditPlaceholder')}
             className={`flex-1 bg-transparent border-none outline-none text-xs py-1 ${
               canvasMode === 'light' ? 'text-slate-800 placeholder-slate-400' : 'text-slate-200 placeholder-slate-500'
             }`}

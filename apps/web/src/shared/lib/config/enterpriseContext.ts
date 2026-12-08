@@ -27,6 +27,7 @@ export const ENTERPRISE_SCOPES = [
   'export:basic',
   'export:pdf',
   'export:pptx',
+  'export:3d',
   'approval:read',
   'approval:write',
 ];

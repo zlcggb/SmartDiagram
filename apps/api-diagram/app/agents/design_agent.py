@@ -8,10 +8,27 @@ from langchain_core.messages import AIMessage
 
 from app.agents.validator_agent import extract_final_code_from_state
 from app.services.mermaid_sanitizer import normalize_mermaid_code
+from app.services.output_repair import repair_three_live_common_typos, strip_three_live_wrappers
+from app.services.output_validation import find_three_live_security_violations
 from app.state.state import AgentState
 
 
-CODE_FENCE_RE = re.compile(r"^```(?:json|xml|mermaid)?\s*|\s*```$", re.IGNORECASE)
+CODE_FENCE_RE = re.compile(r"^```(?:json|xml|mermaid|javascript|js)?\s*|\s*```$", re.IGNORECASE)
+
+_DEFAULT_THREE_LIVE_LIGHTING = (
+    'const _tlHemiLight = new THREE.HemisphereLight(0xffffff, 0xe2e8f0, 1.2);\n'
+    '_tlHemiLight.name = "default_hemi_light";\n'
+    'scene.add(_tlHemiLight);\n'
+    'const _tlKeyLight = new THREE.DirectionalLight(0xffffff, 1.35);\n'
+    '_tlKeyLight.name = "default_key_light";\n'
+    '_tlKeyLight.position.set(6, 12, 8);\n'
+    '_tlKeyLight.castShadow = true;\n'
+    'scene.add(_tlKeyLight);\n'
+    'const _tlFillLight = new THREE.DirectionalLight(0xe0f2fe, 0.55);\n'
+    '_tlFillLight.name = "default_fill_light";\n'
+    '_tlFillLight.position.set(-6, 8, -5);\n'
+    'scene.add(_tlFillLight);\n'
+)
 
 FLOW_NODE_STYLE_DEFAULTS = {
     "borderRadius": 12,
@@ -272,6 +289,22 @@ def _optimize_infographic(content: str) -> tuple[str, list[str]]:
     return _json_dumps(payload), rules
 
 
+def _optimize_three_live(content: str) -> tuple[str, list[str]]:
+    if find_three_live_security_violations(content):
+        return content, []
+    cleaned, rules = strip_three_live_wrappers(content)
+    if not cleaned.strip():
+        return cleaned, rules
+    cleaned, typo_rules = repair_three_live_common_typos(cleaned)
+    rules.extend(typo_rules)
+    if find_three_live_security_violations(cleaned):
+        return content, []
+    if "THREE." in cleaned and "scene.add" in cleaned and "Light" not in cleaned:
+        cleaned = f"{_DEFAULT_THREE_LIVE_LIGHTING}\n{cleaned.lstrip()}"
+        rules.append("three_live.default_lighting")
+    return cleaned, list(dict.fromkeys(rules))
+
+
 def _optimize_office_artifact(content: str, engine: str, preferences: dict[str, Any] | None = None) -> tuple[str, list[str]]:
     payload = _json_loads(content)
     if not isinstance(payload, dict):
@@ -360,6 +393,8 @@ def optimize_diagram_design(
             optimized, rules = _optimize_mindmap(content)
         elif engine == "infographic":
             optimized, rules = _optimize_infographic(content)
+        elif engine == "three_live":
+            optimized, rules = _optimize_three_live(content)
         elif engine in {"html_email", "web_report_html"}:
             optimized, rules = _optimize_office_artifact(content, engine, preferences)
         else:

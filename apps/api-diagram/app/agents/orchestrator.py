@@ -8,6 +8,7 @@ from app.agents.mermaid_agent import mermaid_agent_node
 from app.agents.general_agent import general_agent_node
 from app.agents.drawio_agent import drawio_agent_node
 from app.agents.infographic_agent import infographic_agent_node
+from app.agents.three_live_agent import three_live_agent_node
 from app.agents.office_artifact_agent import office_artifact_agent_node
 from app.agents.flow_agent import flow_agent_node
 from app.agents.mindmap_agent import mindmap_agent_node
@@ -41,6 +42,7 @@ workflow.add_node("mindmap_agent", mindmap_agent_node)
 workflow.add_node("charts_agent", charts_agent_node)
 workflow.add_node("drawio_agent", drawio_agent_node)
 workflow.add_node("infographic_agent", infographic_agent_node)
+workflow.add_node("three_live_agent", three_live_agent_node)
 workflow.add_node("office_artifact_agent", office_artifact_agent_node)
 workflow.add_node("planner_agent", planner_agent_node)
 workflow.add_node("knowledge_agent", knowledge_agent_node)
@@ -78,6 +80,7 @@ workflow.add_conditional_edges(
         "charts_agent": "charts_agent",
         "drawio_agent": "drawio_agent",
         "infographic_agent": "infographic_agent",
+        "three_live_agent": "three_live_agent",
         "office_artifact_agent": "office_artifact_agent",
     },
 )
@@ -91,6 +94,7 @@ for agent in [
     "charts_agent",
     "drawio_agent",
     "infographic_agent",
+    "three_live_agent",
     "office_artifact_agent",
 ]:
     workflow.add_edge(agent, "design_agent")

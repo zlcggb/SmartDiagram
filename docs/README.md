@@ -14,6 +14,8 @@
 | SmartSlide 的设计、生成、校验与版本链路 | [SMARTSLIDE_DESIGN_PIPELINE.md](./SMARTSLIDE_DESIGN_PIPELINE.md) |
 | **视频学习助手文档中心（架构/ASR/Jeff/测验/运维 30 篇）** | [video/README.md](./video/README.md) · [系统架构与技术全景](./video/系统架构与技术全景.md) · [优化记录与技术演进](./video/优化记录与技术演进.md) |
 | **平台用户中心 / 权限 / 用量配额（执行记录）** | [plans/2026-07-26-platform-quota-management-execution.md](./plans/2026-07-26-platform-quota-management-execution.md) |
+| **Google Three-Live 开源技术调研** | [GOOGLE_THREE_LIVE_RESEARCH.md](./GOOGLE_THREE_LIVE_RESEARCH.md) |
+| **SmartDiagram /diagram 3D 实验画布技术方案** | [plans/2026-12-08-diagram-three-live-canvas-design.md](./plans/2026-12-08-diagram-three-live-canvas-design.md) |
 | Agent 工具约定 | [AGENTS.md](../AGENTS.md) |
 
 ---
@@ -34,6 +36,7 @@
 
 | 日期 | 主题 |
 |------|------|
+| 2026-12-08 | [Diagram 接入 Google Three-Live 实验画布技术方案](./plans/2026-12-08-diagram-three-live-canvas-design.md) |
 | 2026-07-26 | [平台配额与权限分级 — 执行记录](./plans/2026-07-26-platform-quota-management-execution.md) |
 | 2026-07-25 | [统一 env 经验](./plans/2026-07-25-unify-env-experience.md) |
 | 2026-07-25 | [FSD import 修复经验](./plans/2026-07-25-fsd-import-fix-experience.md) |

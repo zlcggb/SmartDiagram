@@ -12,6 +12,7 @@ MEMBER_SCOPES = [
     "template:read",
     "preference:read",
     "export:basic",
+    "export:3d",
 ]
 
 ADMIN_SCOPES = [
@@ -32,6 +33,7 @@ ADMIN_SCOPES = [
     "export:basic",
     "export:pdf",
     "export:pptx",
+    "export:3d",
     "approval:read",
     "approval:write",
     "audit:read",

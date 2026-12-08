@@ -4,6 +4,7 @@ from typing import Any
 
 from sqlalchemy import select
 
+from app.artifacts import catalog as artifact_catalog
 from app.artifacts.catalog import default_exports_for_engine, is_office_artifact
 from app.core.config import settings
 from app.core.db import async_session
@@ -11,7 +12,7 @@ from app.models.audit import AuditEvent
 from app.models.common import utc_now
 from app.models.diagram import DiagramVersion
 from app.models.export import ExportAsset, ExportJob
-from app.services.export_renderers import RenderResult, RenderUnsupported, render_export
+from app.services.export_renderers import RenderResult, RenderUnsupported, render_export, render_export_async
 from app.services.object_storage import get_object_storage
 from app.services.pptx_exporter import create_pptx_export
 from app.services.redis_queue_service import (
@@ -19,6 +20,7 @@ from app.services.redis_queue_service import (
     dequeue_job,
     release_worker_job_lock,
 )
+from app.services.three_live_cli_service import ThreeLiveCliError
 
 export_storage = get_object_storage()
 
@@ -39,23 +41,68 @@ def asset_storage_key(
     )
 
 
+_THREE_LIVE_FALLBACK_EXPORTS = ["js", "glb", "usdz", "png", "json"]
+
+
+def _has_custom_export_catalog(engine_type: str | None) -> bool:
+    fn = getattr(artifact_catalog, "has_custom_export_catalog", None)
+    if callable(fn):
+        return bool(fn(engine_type))
+    return is_office_artifact(engine_type) or engine_type == "three_live"
+
+
+def _allowed_exports_for_engine(engine_type: str | None) -> list[str]:
+    exports = default_exports_for_engine(engine_type)
+    if engine_type == "three_live" and "js" not in exports:
+        return list(_THREE_LIVE_FALLBACK_EXPORTS)
+    return exports
+
+
+def _validate_export_format(version: DiagramVersion, export_format: str) -> str:
+    fmt = export_format.lower()
+    if _has_custom_export_catalog(version.engine_type):
+        allowed = _allowed_exports_for_engine(version.engine_type)
+        if fmt not in allowed:
+            raise RenderUnsupported(f"Export format {export_format} is not supported for {version.engine_type}")
+    return fmt
+
+
 def render_result_for_format(
-    diagram_id: str,
+    diagram_id: str | Any,
     version: DiagramVersion,
     export_format: str,
 ) -> RenderResult:
     """Render one diagram version into the requested export format."""
 
-    if is_office_artifact(version.engine_type) and export_format not in default_exports_for_engine(version.engine_type):
-        raise RenderUnsupported(f"Export format {export_format} is not supported for {version.engine_type}")
-    if export_format == "pptx":
+    resolved_diagram_id = diagram_id.id if hasattr(diagram_id, "id") else str(diagram_id)
+    fmt = _validate_export_format(version, export_format)
+    if fmt == "pptx":
         return {
-            "content": create_pptx_export(diagram_id, version),
+            "content": create_pptx_export(resolved_diagram_id, version),
             "mime_type": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
             "extension": "pptx",
             "metadata": {"renderer": "python-pptx", "source": "diagram_version"},
         }
-    return render_export(diagram_id, version, export_format)
+    return render_export(resolved_diagram_id, version, fmt)
+
+
+async def render_result_for_format_async(
+    diagram: str | Any,
+    version: DiagramVersion,
+    export_format: str,
+) -> RenderResult:
+    """Render one diagram version asynchronously into the requested export format."""
+
+    resolved_diagram_id = diagram.id if hasattr(diagram, "id") else str(diagram)
+    fmt = _validate_export_format(version, export_format)
+    if fmt == "pptx":
+        return {
+            "content": create_pptx_export(resolved_diagram_id, version),
+            "mime_type": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "extension": "pptx",
+            "metadata": {"renderer": "python-pptx", "source": "diagram_version"},
+        }
+    return await render_export_async(resolved_diagram_id, version, fmt)
 
 
 async def process_export_job(job_id: str) -> dict[str, Any]:
@@ -97,7 +144,7 @@ async def process_export_job(job_id: str) -> dict[str, Any]:
                 if not version or version.diagram_id != job.diagram_id:
                     raise ValueError("Diagram version not found for export job")
 
-                rendered = render_result_for_format(job.diagram_id, version, job.format)
+                rendered = await render_result_for_format_async(job.diagram_id, version, job.format)
                 asset = ExportAsset(
                     tenant_id=job.tenant_id,
                     project_id=job.project_id,
@@ -155,7 +202,7 @@ async def process_export_job(job_id: str) -> dict[str, Any]:
                         },
                     )
                 )
-            except (RenderUnsupported, ValueError) as exc:
+            except (RenderUnsupported, ThreeLiveCliError, ValueError) as exc:
                 job.status = "failed"
                 job.error_message = str(exc)
                 job.ended_at = utc_now()

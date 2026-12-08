@@ -39,9 +39,17 @@ class Settings:
     MODEL_ID: str = os.getenv("MODEL_ID", "gpt-4o")
     MAX_TOKENS: int = int(os.getenv("MAX_TOKENS", "16384"))
     TEMPERATURE: float = float(os.getenv("TEMPERATURE", "0.3"))
-    LLM_REQUEST_TIMEOUT_SECONDS: int = int(os.getenv("LLM_REQUEST_TIMEOUT_SECONDS", "90"))
+    LLM_REQUEST_TIMEOUT_SECONDS: int = int(os.getenv("LLM_REQUEST_TIMEOUT_SECONDS", "180"))
     LLM_DRAWIO_REQUEST_TIMEOUT_SECONDS: int = int(os.getenv("LLM_DRAWIO_REQUEST_TIMEOUT_SECONDS", "180"))
-    LLM_MAX_RETRIES: int = int(os.getenv("LLM_MAX_RETRIES", "0"))
+    LLM_THREE_LIVE_REQUEST_TIMEOUT_SECONDS: int = int(os.getenv("LLM_THREE_LIVE_REQUEST_TIMEOUT_SECONDS", "300"))
+    LLM_MAX_RETRIES: int = int(os.getenv("LLM_MAX_RETRIES", "2"))
+
+    # Experimental Three-Live 3D/AR canvas & CLI quality gate
+    ENABLE_THREE_LIVE_CANVAS: bool = os.getenv("ENABLE_THREE_LIVE_CANVAS", "true").lower() == "true"
+    THREE_LIVE_CLI_ENABLED: bool = os.getenv("THREE_LIVE_CLI_ENABLED", "false").lower() == "true"
+    THREE_LIVE_VLM_CHECK_ENABLED: bool = os.getenv("THREE_LIVE_VLM_CHECK_ENABLED", "false").lower() == "true"
+    THREE_LIVE_CLI_TIMEOUT_SECONDS: int = int(os.getenv("THREE_LIVE_CLI_TIMEOUT_SECONDS", "15"))
+    THREE_LIVE_CLI_BIN: str = os.getenv("THREE_LIVE_CLI_BIN", "").strip()
 
     # Runtime guardrails
     RUNTIME_RATE_LIMIT_PER_MINUTE: int = int(os.getenv("RUNTIME_RATE_LIMIT_PER_MINUTE", "30"))
@@ -50,6 +58,7 @@ class Settings:
     RUNTIME_MAX_ESTIMATED_TOKENS: int = int(os.getenv("RUNTIME_MAX_ESTIMATED_TOKENS", "32000"))
     RUNTIME_DEGRADE_TOKEN_THRESHOLD: int = int(os.getenv("RUNTIME_DEGRADE_TOKEN_THRESHOLD", "18000"))
     RUNTIME_MAX_STREAM_EVENTS: int = int(os.getenv("RUNTIME_MAX_STREAM_EVENTS", "2500"))
+    RUNTIME_MAX_TOKEN_STREAM_CHUNKS: int = int(os.getenv("RUNTIME_MAX_TOKEN_STREAM_CHUNKS", "60000"))
     RUNTIME_MAX_AGENT_REPEATS: int = int(os.getenv("RUNTIME_MAX_AGENT_REPEATS", "12"))
     RUNTIME_INPUT_COST_PER_1K: float = float(os.getenv("RUNTIME_INPUT_COST_PER_1K", "0.0015"))   # Gemini 3.5 Flash: $1.50/M
     RUNTIME_OUTPUT_COST_PER_1K: float = float(os.getenv("RUNTIME_OUTPUT_COST_PER_1K", "0.009"))   # Gemini 3.5 Flash: $9.00/M

@@ -15,7 +15,16 @@ export type CanvasPhase = 'idle' | 'routing' | 'designing' | 'generating' | 'don
 export interface SelectedNodeInfo {
   id: string;
   text: string;
-  type: 'mindmap' | 'flow';
+  type: 'mindmap' | 'flow' | 'three_live';
+}
+
+export interface CanvasValidationState {
+  ok: boolean;
+  engineType?: string;
+  errors: string[];
+  warnings: string[];
+  repairable?: boolean;
+  blocked?: boolean;
 }
 
 export interface ThinkingStep {
@@ -181,6 +190,33 @@ interface ModelConfig {
   base_url: string;
 }
 
+const SELECTED_MODEL_STORAGE_KEY = 'smartdiagram.selected_model';
+
+function readInitialModelConfig(): ModelConfig | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const saved = window.localStorage.getItem(SELECTED_MODEL_STORAGE_KEY)?.trim();
+    if (!saved) return null;
+    return { model_id: saved, api_key: '', base_url: '' };
+  } catch {
+    return null;
+  }
+}
+
+function persistSelectedModelId(config: ModelConfig | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    // Only persist non-sensitive platform model_id selection; never persist plaintext api_key.
+    if (config && !config.api_key && !config.base_url && config.model_id.trim()) {
+      window.localStorage.setItem(SELECTED_MODEL_STORAGE_KEY, config.model_id.trim());
+    } else if (!config) {
+      window.localStorage.removeItem(SELECTED_MODEL_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 interface ChatStore {
   // Messages
   messages: Message[];
@@ -220,6 +256,10 @@ interface ChatStore {
   setCanvasDiagramVersionId: (v: string | null) => void;
   canvasRenderRevision: number;
   requestCanvasRenderRetry: () => void;
+
+  // Canvas validation state
+  canvasValidation: CanvasValidationState | null;
+  setCanvasValidation: (validation: CanvasValidationState | null) => void;
 
   // Design concept
   designConcept: string;
@@ -292,6 +332,7 @@ export const useChatStore = create<ChatStore>((set) => ({
     conversationId: makeClientId('conv'),
     canvasDiagramId: null,
     canvasDiagramVersionId: null,
+    canvasValidation: null,
   }),
 
   conversationId: makeClientId('conv'),
@@ -322,6 +363,9 @@ export const useChatStore = create<ChatStore>((set) => ({
   canvasRenderRevision: 0,
   requestCanvasRenderRetry: () => set((s) => ({ canvasRenderRevision: s.canvasRenderRevision + 1 })),
 
+  canvasValidation: null,
+  setCanvasValidation: (v) => set({ canvasValidation: v }),
+
   designConcept: '',
   setDesignConcept: (v) => set({ designConcept: v }),
 
@@ -331,8 +375,11 @@ export const useChatStore = create<ChatStore>((set) => ({
   streamingCode: '',
   setStreamingCode: (v) => set({ streamingCode: v }),
 
-  modelConfig: null,
-  setModelConfig: (v) => set({ modelConfig: v }),
+  modelConfig: readInitialModelConfig(),
+  setModelConfig: (v) => {
+    persistSelectedModelId(v);
+    set({ modelConfig: v });
+  },
 
   excalidrawAPI: null,
   setExcalidrawAPI: (v) => set({ excalidrawAPI: v }),

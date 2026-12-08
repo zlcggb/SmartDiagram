@@ -15,6 +15,12 @@ from PIL import Image, ImageDraw, ImageFont
 from app.artifacts.catalog import is_office_artifact
 from app.models.diagram import DiagramVersion
 from app.services.html_artifact_renderer import render_html_artifact
+from app.services.three_live_cli_service import (
+    ThreeLiveCliError,
+    convert_asset,
+    is_cli_available,
+    render_quad_view,
+)
 
 
 class RenderUnsupported(Exception):
@@ -451,18 +457,90 @@ def render_html(diagram_id: str, version: DiagramVersion) -> RenderResult:
     }
 
 
-def render_export(diagram_id: str, version: DiagramVersion, export_format: str) -> RenderResult:
+def render_js(version: DiagramVersion) -> RenderResult:
+    """Render a Three.js live scene script as UTF-8 JavaScript bytes."""
+
+    return {
+        "content": (version.code or "").encode("utf-8"),
+        "mime_type": "text/javascript; charset=utf-8",
+        "extension": "js",
+        "metadata": {"renderer": "three-live-js", "source": "diagram_version"},
+    }
+
+
+def _resolve_diagram_id(diagram: str | Any) -> str:
+    return diagram.id if hasattr(diagram, "id") else str(diagram)
+
+
+def render_export(diagram_id: str | Any, version: DiagramVersion, export_format: str) -> RenderResult:
     """Render a diagram version into a binary export artifact."""
 
+    resolved_diagram_id = _resolve_diagram_id(diagram_id)
     fmt = export_format.lower()
     if fmt == "json":
-        return render_json(diagram_id, version)
+        return render_json(resolved_diagram_id, version)
+    if fmt == "js":
+        return render_js(version)
     if fmt == "html":
-        return render_html(diagram_id, version)
+        return render_html(resolved_diagram_id, version)
     if fmt == "svg":
-        return render_svg(diagram_id, version)
+        return render_svg(resolved_diagram_id, version)
     if fmt == "pdf":
-        return render_pdf(diagram_id, version)
+        return render_pdf(resolved_diagram_id, version)
     if fmt == "png":
-        return render_png(diagram_id, version)
+        return render_png(resolved_diagram_id, version)
     raise RenderUnsupported(f"Unsupported export format: {export_format}")
+
+
+async def render_export_async(
+    diagram: str | Any,
+    version: DiagramVersion,
+    export_format: str,
+) -> RenderResult:
+    """Render a diagram version asynchronously, delegating 3D exports to `three-live-cli`."""
+
+    resolved_diagram_id = _resolve_diagram_id(diagram)
+    fmt = export_format.lower()
+    if version.engine_type == "three_live":
+        if fmt == "js":
+            return render_js(version)
+        if fmt == "json":
+            return render_json(resolved_diagram_id, version)
+        if fmt == "png":
+            if is_cli_available():
+                try:
+                    content, meta = await render_quad_view(version.code or "")
+                except ThreeLiveCliError as exc:
+                    raise RenderUnsupported(str(exc)) from exc
+                return {
+                    "content": content,
+                    "mime_type": "image/png",
+                    "extension": "png",
+                    "metadata": {**meta, "source": "diagram_version"},
+                }
+            # Fallback to Pillow text preview when `three-live-cli` is unavailable on host.
+            return render_png(resolved_diagram_id, version)
+        if fmt == "glb":
+            try:
+                content, meta = await convert_asset(version.code or "", "glb")
+            except (ThreeLiveCliError, ValueError) as exc:
+                raise RenderUnsupported(str(exc)) from exc
+            return {
+                "content": content,
+                "mime_type": "model/gltf-binary",
+                "extension": "glb",
+                "metadata": {**meta, "source": "diagram_version"},
+            }
+        if fmt == "usdz":
+            try:
+                content, meta = await convert_asset(version.code or "", "usdz")
+            except (ThreeLiveCliError, ValueError) as exc:
+                raise RenderUnsupported(str(exc)) from exc
+            return {
+                "content": content,
+                "mime_type": "model/vnd.usdz+zip",
+                "extension": "usdz",
+                "metadata": {**meta, "source": "diagram_version"},
+            }
+        raise RenderUnsupported(f"Export format {export_format} is not supported for three_live")
+    return render_export(resolved_diagram_id, version, export_format)

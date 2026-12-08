@@ -19,6 +19,8 @@ import { useT } from '@/app/i18n';
 import { renderHtmlArtifact } from './htmlArtifactRenderer';
 import { API_BASE, currentEnterpriseContext, enterpriseHeaders } from '@/shared/lib/config/enterpriseContext';
 import { normalizeMermaidCode } from '@/shared/lib/mermaidSanitizer';
+import { captureThreeLiveSnapshot } from '@/features/diagram/lib/threeLiveSafety';
+import { createTeardownStandaloneHtml } from '@/features/diagram/lib/threeLiveTeardownBundle';
 
 /** Download a blob as a file */
 function downloadBlob(blob: Blob, filename: string) {
@@ -98,16 +100,22 @@ async function svgStringToPng(svgString: string, scale = 2): Promise<Blob> {
   return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob!), 'image/png'));
 }
 
-type ExportFormat = 'png' | 'svg' | 'json' | 'pdf' | 'pptx' | 'html';
-type LocalExportFormat = 'png' | 'svg' | 'html';
+type ExportFormat = 'png' | 'svg' | 'json' | 'pdf' | 'pptx' | 'html' | 'js' | 'glb' | 'usdz';
+type LocalExportFormat = 'png' | 'svg' | 'html' | 'js';
 type BackendExportJob = {
+  job_id?: string;
+  id?: string;
   status: string;
   asset_id?: string | null;
+  result_asset_id?: string | null;
   error_message?: string;
 };
 
+const EXPORT_JOB_POLL_INTERVAL_MS = 1000;
+const EXPORT_JOB_POLL_TIMEOUT_MS = 45000;
+
 function isLocalExportFormat(format: ExportFormat): format is LocalExportFormat {
-  return format === 'png' || format === 'svg' || format === 'html';
+  return format === 'png' || format === 'svg' || format === 'html' || format === 'js';
 }
 
 function filenameFromDisposition(disposition: string | null, fallback: string) {
@@ -144,6 +152,7 @@ export default function ExportButton() {
   const {
     canvasEngine,
     canvasCode,
+    designConcept,
     canvasDiagramId,
     canvasDiagramVersionId,
     conversationId,
@@ -151,7 +160,7 @@ export default function ExportButton() {
     mindmapInstance,
     isStreaming,
   } = useChatStore();
-  const { t } = useT();
+  const { t, locale } = useT();
   const [showMenu, setShowMenu] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [confirmation, setConfirmation] = useState<{ format: ExportFormat; message: string } | null>(null);
@@ -209,7 +218,7 @@ export default function ExportButton() {
     }
   };
 
-  const exportCharts = async (_format: ExportFormat) => {
+  const exportCharts = async () => {
     // ECharts renders to <canvas> — grab it directly
     const canvasContainer = document.querySelector('[data-canvas]');
     const canvasEl = canvasContainer?.querySelector('canvas');
@@ -381,13 +390,25 @@ export default function ExportButton() {
     downloadText(rendered.html, `OfficeArtifact_${timestamp()}.html`, 'text/html;charset=utf-8');
   };
 
+  const exportThreeLiveSource = async () => {
+    downloadText(canvasCode, `ThreeLive_${timestamp()}.js`, 'text/javascript;charset=utf-8');
+  };
+
+  const exportThreeLiveSnapshot = async () => {
+    const blob = await captureThreeLiveSnapshot();
+    if (!blob) {
+      throw new Error(t('export.threeLiveSnapshotMissing'));
+    }
+    downloadBlob(blob, `ThreeLive_${timestamp()}.png`);
+  };
+
   // ── Main export dispatcher ──
 
   const exportLocal = async (format: LocalExportFormat) => {
     switch (canvasEngine) {
       case 'mermaid':     await exportMermaid(format); break;
       case 'excalidraw':  await exportExcalidraw(format); break;
-      case 'charts':      await exportCharts(format); break;
+      case 'charts':      await exportCharts(); break;
       case 'drawio':      await exportDrawio(format); break;
       case 'mindmap':     await exportMindmap(format); break;
       case 'flow':        await exportFlow(format); break;
@@ -397,6 +418,16 @@ export default function ExportButton() {
         if (format !== 'html') throw new Error(t('export.unsupported', { engine: canvasEngine || 'artifact' }));
         await exportArtifactHtml();
         break;
+      case 'three_live':
+        if (format === 'js') {
+          await exportThreeLiveSource();
+          break;
+        }
+        if (format === 'png') {
+          await exportThreeLiveSnapshot();
+          break;
+        }
+        throw new Error(t('export.unsupported', { engine: canvasEngine || 'three_live' }));
       default:
         throw new Error(t('export.unsupported', { engine: canvasEngine || 'diagram' }));
     }
@@ -436,12 +467,43 @@ export default function ExportButton() {
   };
 
   const exportBackend = async (format: ExportFormat, confirmed = false) => {
-    const job = await createBackendExportJob(format, confirmed);
-    if (job.status !== 'completed' || !job.asset_id) {
-      throw new Error(job.error_message || t('export.jobIncomplete'));
+    const initialJob = await createBackendExportJob(format, confirmed);
+    let status = initialJob.status;
+    let assetId = initialJob.asset_id ?? initialJob.result_asset_id ?? null;
+    let errorMessage = initialJob.error_message;
+    const jobId = initialJob.job_id || initialJob.id;
+
+    if (status === 'queued' || status === 'running') {
+      if (!jobId) {
+        throw new Error(errorMessage || t('export.jobIncomplete'));
+      }
+      const deadline = Date.now() + EXPORT_JOB_POLL_TIMEOUT_MS;
+      while (status === 'queued' || status === 'running') {
+        if (Date.now() >= deadline) {
+          throw new Error(t('export.jobTimeout'));
+        }
+        await new Promise((resolve) => setTimeout(resolve, EXPORT_JOB_POLL_INTERVAL_MS));
+        const jobRes = await fetch(`${API_BASE}/api/export-jobs/${jobId}`, {
+          headers: enterpriseHeaders(),
+        });
+        if (!jobRes.ok) {
+          const payload = await readErrorPayload(jobRes);
+          const detail = payload?.detail || payload;
+          const message = typeof detail === 'string' ? detail : JSON.stringify(detail);
+          throw new Error(message || t('export.jobFailed'));
+        }
+        const polled = (await jobRes.json()) as BackendExportJob;
+        status = polled.status;
+        assetId = polled.result_asset_id ?? polled.asset_id ?? assetId;
+        errorMessage = polled.error_message ?? errorMessage;
+      }
     }
 
-    const urlRes = await fetch(`${API_BASE}/api/export-assets/${job.asset_id}/download-url`, {
+    if (status !== 'completed' || !assetId) {
+      throw new Error(errorMessage || (status === 'failed' ? t('export.jobFailed') : t('export.jobIncomplete')));
+    }
+
+    const urlRes = await fetch(`${API_BASE}/api/export-assets/${assetId}/download-url`, {
       headers: enterpriseHeaders(),
     });
     if (!urlRes.ok) {
@@ -489,7 +551,7 @@ export default function ExportButton() {
         setConfirmation({ format: exportError.format, message: exportError.message });
         return;
       }
-      if (hasVersionedExport && isLocalExportFormat(format)) {
+      if (hasVersionedExport && isLocalExportFormat(format) && !(canvasEngine === 'three_live' && format === 'png')) {
         console.warn('[Export] Falling back to local canvas export.');
         try {
           await exportLocal(format);
@@ -504,6 +566,37 @@ export default function ExportButton() {
     }
   };
 
+  const handleThreeLiveSnapshotExport = async () => {
+    setExporting(true);
+    setShowMenu(false);
+    try {
+      await exportThreeLiveSnapshot();
+    } catch (err) {
+      console.error('[Export] Snapshot failed:', err);
+      setNotice({ title: t('common.error'), message: t('export.failed', { message: (err as Error).message }) });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleThreeLiveTeardownHtmlExport = async () => {
+    setExporting(true);
+    setShowMenu(false);
+    try {
+      const html = await createTeardownStandaloneHtml({
+        code: canvasCode,
+        designConcept,
+        locale: locale === 'en' ? 'en' : 'zh',
+      });
+      downloadText(html, `SmartDiagram_Teardown_${timestamp()}.html`, 'text/html;charset=utf-8');
+    } catch (err) {
+      console.error('[Export] Teardown HTML failed:', err);
+      setNotice({ title: t('common.error'), message: t('export.failed', { message: (err as Error).message }) });
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const confirmExport = async () => {
     const pending = confirmation;
     if (!pending) return;
@@ -512,8 +605,9 @@ export default function ExportButton() {
   };
 
   // Determine which formats are available
+  const isThreeLive = canvasEngine === 'three_live';
   const officeArtifact = canvasEngine === 'html_email' || canvasEngine === 'web_report_html';
-  const svgSupported = !officeArtifact && (hasVersionedExport || ['mermaid', 'excalidraw', 'drawio', 'infographic', 'flow', 'mindmap'].includes(canvasEngine || ''));
+  const svgSupported = !officeArtifact && !isThreeLive && (hasVersionedExport || ['mermaid', 'excalidraw', 'drawio', 'infographic', 'flow', 'mindmap'].includes(canvasEngine || ''));
 
   return (
     <div ref={menuRef} style={{ position: 'relative', zIndex: 100 }}>
@@ -550,61 +644,121 @@ export default function ExportButton() {
             boxShadow: '0 8px 30px rgba(0,0,0,0.12), 0 2px 8px rgba(0,0,0,0.08)',
             border: '1px solid #e5e7eb',
             overflow: 'hidden',
-            minWidth: '150px',
+            minWidth: isThreeLive ? '220px' : '150px',
             zIndex: 200,
           }}
         >
-          {officeArtifact ? (
-            <button
-              onClick={() => handleExport('html')}
-              className="w-full flex items-center gap-2 px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 transition-colors border-none cursor-pointer"
-            >
-              <span className="text-sm">HTML</span>
-              {t('export.as', { format: 'HTML' })}
-            </button>
-          ) : (
-            <button
-              onClick={() => handleExport('png')}
-              className="w-full flex items-center gap-2 px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 transition-colors border-none cursor-pointer"
-            >
-              <span className="text-sm">PNG</span>
-              {t('export.as', { format: 'PNG' })}
-            </button>
-          )}
-          {svgSupported && (
-            <button
-              onClick={() => handleExport('svg')}
-              className="w-full flex items-center gap-2 px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 transition-colors border-none cursor-pointer border-t border-slate-100"
-            >
-              <span className="text-sm">📐</span>
-              {t('export.as', { format: 'SVG' })}
-            </button>
-          )}
-          {hasVersionedExport && (
+          {isThreeLive ? (
             <>
               <button
-                onClick={() => handleExport('json')}
-                className="w-full flex items-center gap-2 px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 transition-colors border-none cursor-pointer border-t border-slate-100"
+                onClick={handleThreeLiveTeardownHtmlExport}
+                className="w-full flex items-center gap-2 px-4 py-2.5 text-xs font-medium text-slate-800 hover:bg-orange-50/70 transition-colors border-none cursor-pointer whitespace-nowrap text-left"
               >
-                <span className="text-sm">JSON</span>
-                {t('export.as', { format: 'JSON' })}
+                <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#e3562a]/12 text-[#e3562a]">HTML</span>
+                <span>{t('export.threeLiveTeardownHtml')}</span>
               </button>
-              {!officeArtifact && (
+              <button
+                onClick={() => handleExport('js')}
+                className="w-full flex items-center gap-2 px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 transition-colors border-none cursor-pointer border-t border-slate-100 whitespace-nowrap text-left"
+              >
+                <span className="text-[11px] font-mono font-semibold text-sky-600">JS</span>
+                <span>{t('export.threeLiveSource')}</span>
+              </button>
+              <button
+                onClick={handleThreeLiveSnapshotExport}
+                className="w-full flex items-center gap-2 px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 transition-colors border-none cursor-pointer border-t border-slate-100 whitespace-nowrap text-left"
+              >
+                <span className="text-sm">📷</span>
+                <span>{t('export.threeLiveSnapshot')}</span>
+              </button>
+              {hasVersionedExport && (
                 <>
                   <button
-                    onClick={() => handleExport('pdf')}
-                    className="w-full flex items-center gap-2 px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 transition-colors border-none cursor-pointer border-t border-slate-100"
+                    onClick={() => handleExport('png')}
+                    className="w-full flex items-center gap-2 px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 transition-colors border-none cursor-pointer border-t border-slate-100 whitespace-nowrap text-left"
                   >
-                    <span className="text-sm">PDF</span>
-                    {t('export.as', { format: 'PDF' })}
+                    <span className="text-sm">🖼️</span>
+                    <span>{t('export.threeLiveQuadPng')}</span>
                   </button>
                   <button
-                    onClick={() => handleExport('pptx')}
+                    onClick={() => handleExport('glb')}
+                    className="w-full flex items-center gap-2 px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 transition-colors border-none cursor-pointer border-t border-slate-100 whitespace-nowrap text-left"
+                  >
+                    <span className="text-sm">🧊</span>
+                    <span>{t('export.threeLiveGlb')}</span>
+                  </button>
+                  <button
+                    onClick={() => handleExport('usdz')}
+                    className="w-full flex items-center gap-2 px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 transition-colors border-none cursor-pointer border-t border-slate-100 whitespace-nowrap text-left"
+                  >
+                    <span className="text-sm">📱</span>
+                    <span>{t('export.threeLiveUsdz')}</span>
+                  </button>
+                  <button
+                    onClick={() => handleExport('json')}
+                    className="w-full flex items-center gap-2 px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 transition-colors border-none cursor-pointer border-t border-slate-100 whitespace-nowrap text-left"
+                  >
+                    <span className="text-[11px] font-mono font-semibold text-slate-500">JSON</span>
+                    <span>{t('export.threeLiveJson')}</span>
+                  </button>
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              {officeArtifact ? (
+                <button
+                  onClick={() => handleExport('html')}
+                  className="w-full flex items-center gap-2 px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 transition-colors border-none cursor-pointer"
+                >
+                  <span className="text-sm">HTML</span>
+                  {t('export.as', { format: 'HTML' })}
+                </button>
+              ) : (
+                <button
+                  onClick={() => handleExport('png')}
+                  className="w-full flex items-center gap-2 px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 transition-colors border-none cursor-pointer"
+                >
+                  <span className="text-sm">PNG</span>
+                  {t('export.as', { format: 'PNG' })}
+                </button>
+              )}
+              {svgSupported && (
+                <button
+                  onClick={() => handleExport('svg')}
+                  className="w-full flex items-center gap-2 px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 transition-colors border-none cursor-pointer border-t border-slate-100"
+                >
+                  <span className="text-sm">📐</span>
+                  {t('export.as', { format: 'SVG' })}
+                </button>
+              )}
+              {hasVersionedExport && (
+                <>
+                  <button
+                    onClick={() => handleExport('json')}
                     className="w-full flex items-center gap-2 px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 transition-colors border-none cursor-pointer border-t border-slate-100"
                   >
-                    <span className="text-sm">PPT</span>
-                    {t('export.as', { format: 'PPTX' })}
+                    <span className="text-sm">JSON</span>
+                    {t('export.as', { format: 'JSON' })}
                   </button>
+                  {!officeArtifact && (
+                    <>
+                      <button
+                        onClick={() => handleExport('pdf')}
+                        className="w-full flex items-center gap-2 px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 transition-colors border-none cursor-pointer border-t border-slate-100"
+                      >
+                        <span className="text-sm">PDF</span>
+                        {t('export.as', { format: 'PDF' })}
+                      </button>
+                      <button
+                        onClick={() => handleExport('pptx')}
+                        className="w-full flex items-center gap-2 px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 transition-colors border-none cursor-pointer border-t border-slate-100"
+                      >
+                        <span className="text-sm">PPT</span>
+                        {t('export.as', { format: 'PPTX' })}
+                      </button>
+                    </>
+                  )}
                 </>
               )}
             </>

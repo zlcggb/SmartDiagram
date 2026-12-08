@@ -8,6 +8,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.artifacts import catalog as artifact_catalog
 from app.artifacts.catalog import default_exports_for_engine, is_office_artifact
 from app.core.config import settings
 from app.core.db import get_session
@@ -28,6 +29,23 @@ from app.services.permission_service import build_permission_context, can_export
 from app.services.redis_queue_service import RedisQueueError, enqueue_job
 
 router = APIRouter(tags=["exports"])
+
+
+_THREE_LIVE_FALLBACK_EXPORTS = ["js", "glb", "usdz", "png", "json"]
+
+
+def _has_custom_export_catalog(engine_type: str | None) -> bool:
+    fn = getattr(artifact_catalog, "has_custom_export_catalog", None)
+    if callable(fn):
+        return bool(fn(engine_type))
+    return is_office_artifact(engine_type) or engine_type == "three_live"
+
+
+def _allowed_exports_for_engine(engine_type: str | None) -> list[str]:
+    exports = default_exports_for_engine(engine_type)
+    if engine_type == "three_live" and "js" not in exports:
+        return list(_THREE_LIVE_FALLBACK_EXPORTS)
+    return exports
 
 
 def _body_with_headers(request: Request, body: dict[str, Any]) -> dict[str, Any]:
@@ -84,12 +102,13 @@ async def create_export_job(
         raise HTTPException(status_code=404, detail="Diagram version not found")
     if version.tenant_id != permission_context["tenant_id"]:
         raise HTTPException(status_code=403, detail="Diagram version is outside this tenant")
-    supported_formats = default_exports_for_engine(version.engine_type)
-    if is_office_artifact(version.engine_type) and export_format not in supported_formats:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Export format {export_format} is not supported for {version.engine_type}; supported: {', '.join(supported_formats)}",
-        )
+    if _has_custom_export_catalog(version.engine_type):
+        supported_formats = _allowed_exports_for_engine(version.engine_type)
+        if export_format not in supported_formats:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Export format {export_format} is not supported for {version.engine_type}; supported: {', '.join(supported_formats)}",
+            )
     diagram = await session.get(Diagram, diagram_id)
     resource_project_id = diagram.project_id if diagram else None
     if resource_project_id:

@@ -33,6 +33,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
   useChatStore,
+  type CanvasValidationState,
   type ConversationMemorySummary,
   type ConsistencyAgentSummary,
   type ConversationResumeNotice,
@@ -47,12 +48,13 @@ import {
   type ExecutionPlanStep,
   type ThinkingStep,
 } from '@/features/diagram/model/chatStore';
-import SettingsModal from '@/shared/ui/settings/SettingsModal';
+import SettingsModal, { type SettingsSection } from '@/shared/ui/settings/SettingsModal';
 import { ConfirmDialog, NoticeDialog, TextInputDialog } from '@/components/common/AppDialog';
 import { API_BASE, enterpriseBodyContext, enterpriseHeaders } from '@/shared/lib/config/enterpriseContext';
 import { useT } from '@/app/i18n';
 import {
   DIAGRAM_AGENTS,
+  ENABLE_THREE_LIVE_CANVAS,
   VISIBLE_DIAGRAM_AGENTS,
   getAgentDisplayName,
   getTaskByEngine,
@@ -60,7 +62,12 @@ import {
   type DiagramAgentMeta,
 } from '@/shared/lib/config/diagramAgents';
 import type { DiagramEngineType, DiagramTaskType } from '@/types/diagram';
-import type { AuthSession } from '@/shared/store/auth';
+import {
+  fetchAvailableModels,
+  MODELS_UPDATED_EVENT,
+  type CatalogModelItem,
+} from '@/shared/lib/config/modelCatalog';
+import { isAdminSession, isPlatformAdminSession, type AuthSession } from '@/shared/lib/config/auth';
 import { getGuestQuota, refreshGuestQuotaFromServer, type GuestQuotaStatus } from '@/shared/lib/config/guestQuota';
 import { ensureGuestSession } from '@/shared/lib/config/guestSession';
 import LoginScreen from '@/components/auth/LoginScreen';
@@ -104,6 +111,16 @@ type SendMessageOverrides = {
   currentDiagramId?: string | null;
   currentDiagramVersionId?: string | null;
   designConcept?: string;
+};
+
+const THREE_LIVE_TAG_ALIASES = new Set(['3d', 'three-live', 'three_live', 'scene_3d']);
+
+const resolveAgentByTag = (rawTag: string): DiagramAgentMeta | undefined => {
+  const tag = rawTag.toLowerCase();
+  if (ENABLE_THREE_LIVE_CANVAS && THREE_LIVE_TAG_ALIASES.has(tag)) {
+    return DIAGRAM_AGENTS.find((agent) => agent.id === 'three_live');
+  }
+  return VISIBLE_DIAGRAM_AGENTS.find((agent) => agent.id === tag);
 };
 
 const formatSeconds = (value: number | undefined) => {
@@ -1453,7 +1470,8 @@ export default function ChatPanel({ authSession, onLogout, onLogin }: ChatPanelP
     canvasDiagramId, setCanvasDiagramId,
     canvasDiagramVersionId, setCanvasDiagramVersionId,
     requestCanvasRenderRetry,
-    setDesignConcept, modelConfig,
+    setCanvasValidation,
+    setDesignConcept, modelConfig, setModelConfig,
     setSelectedNode,
     addPendingElement, clearPendingElements,
     inputImages, addInputImage, removeInputImage, clearInputImages,
@@ -1468,9 +1486,14 @@ export default function ChatPanel({ authSession, onLogout, onLogin }: ChatPanelP
 
   const [input, setInput] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSection>('appearance');
   const [selectedAgent, setSelectedAgent] = useState<DiagramAgentMeta | null>(null);
   const [showAgentPicker, setShowAgentPicker] = useState(false);
   const [showLengthPicker, setShowLengthPicker] = useState(false);
+  const [showModelPicker, setShowModelPicker] = useState(false);
+  const [availableModels, setAvailableModels] = useState<CatalogModelItem[]>([]);
+  const [catalogDefaultModel, setCatalogDefaultModel] = useState('');
+  const [catalogIsAdmin, setCatalogIsAdmin] = useState(false);
   const [versionActionBusy, setVersionActionBusy] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyMode, setHistoryMode] = useState<HistoryMode>('diagrams');
@@ -1498,6 +1521,41 @@ export default function ChatPanel({ authSession, onLogout, onLogin }: ChatPanelP
     if (!isGuest) return;
     void getGuestQuota().then(setGuestQuota).catch(() => undefined);
   }, [isGuest]);
+
+  const isLocalAdmin = isAdminSession(authSession) || isPlatformAdminSession(authSession);
+
+  useEffect(() => {
+    let active = true;
+    const loadModels = async () => {
+      try {
+        const res = await fetchAvailableModels();
+        if (!active) return;
+        const models = res.models || [];
+        setAvailableModels(models);
+        setCatalogDefaultModel(res.default_model || '');
+        setCatalogIsAdmin(Boolean(res.is_admin));
+
+        const current = useChatStore.getState().modelConfig;
+        if (current && !current.api_key && current.model_id) {
+          const allowed = models.some((m) => m.model_id === current.model_id);
+          if (!allowed && !res.is_admin) {
+            setModelConfig(null);
+          }
+        }
+      } catch {
+        // Keep silent fallback if model catalog API is unavailable
+      }
+    };
+    void loadModels();
+    const handleUpdated = () => {
+      void loadModels();
+    };
+    window.addEventListener(MODELS_UPDATED_EVENT, handleUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(MODELS_UPDATED_EVENT, handleUpdated);
+    };
+  }, [authSession, setModelConfig]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const activeAbortControllerRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -1554,6 +1612,7 @@ export default function ChatPanel({ authSession, onLogout, onLogin }: ChatPanelP
 
   const activateVersionPayload = (payload: VersionActionPayload) => {
     clearPendingElements();
+    setCanvasValidation(null);
     if (payload.code) setCanvasCode(payload.code);
     if (payload.task_type) setCanvasTask(payload.task_type);
     if (payload.engine_type) setCanvasEngine(payload.engine_type);
@@ -1651,6 +1710,7 @@ export default function ChatPanel({ authSession, onLogout, onLogin }: ChatPanelP
     setDesignConcept('');
     setCanvasPhase('idle');
     setStreamingCode('');
+    setCanvasValidation(null);
   };
 
   diagramShellHandlersRef.current = {
@@ -1686,6 +1746,7 @@ export default function ChatPanel({ authSession, onLogout, onLogin }: ChatPanelP
     const processSeconds = Number(version.agent_process?.duration_seconds ?? ((version.agent_process?.duration_ms || 0) / 1000));
     const assistantContent = version.agent_process?.assistant_content?.trim();
     clearPendingElements();
+    setCanvasValidation(null);
     setCanvasCode(version.code);
     setCanvasTask(task);
     setCanvasEngine(engine);
@@ -1771,6 +1832,7 @@ export default function ChatPanel({ authSession, onLogout, onLogin }: ChatPanelP
     const diagramEngine = currentDiagram?.engine_type as DiagramEngineType | undefined;
     const diagramTask = currentDiagram?.task_type as DiagramTaskType | undefined;
     clearMessages();
+    setCanvasValidation(null);
     setConversationId(item.conversation_id);
     setCanvasDiagramVersionId(currentDiagram?.diagram_version_id || item.current_diagram_version_id || null);
     if (hasCanvasSnapshot && currentDiagram) {
@@ -1986,8 +2048,7 @@ export default function ChatPanel({ authSession, onLogout, onLogin }: ChatPanelP
   useEffect(() => {
     const match = input.match(/^@([\w-]+)/);
     if (match) {
-      const tag = match[1].toLowerCase();
-      const found = VISIBLE_DIAGRAM_AGENTS.find(a => a.id === tag);
+      const found = resolveAgentByTag(match[1]);
       if (found && found !== selectedAgent) {
         setSelectedAgent(found);
       }
@@ -2029,6 +2090,7 @@ export default function ChatPanel({ authSession, onLogout, onLogin }: ChatPanelP
     setIsStreaming(true);
     setStreamStartTime(Date.now());
     setDesignConcept('');
+    setCanvasValidation(null);
     clearPendingElements();
     setCanvasPhase('routing');
     setStreamingCode('');
@@ -2063,6 +2125,8 @@ export default function ChatPanel({ authSession, onLogout, onLogin }: ChatPanelP
 
     let codeBuffer = '', designBuffer = '', textBuffer = '';
     let elementCount = 0;
+    let streamEngine: DiagramEngineType | null = overrides?.forcedAgent?.id ?? null;
+    let validationBlocked = false;
     const startTime = Date.now();
     // Throttled streaming code: accumulate locally, flush to state every 200ms
     let localCodeBuffer = '';
@@ -2160,7 +2224,10 @@ export default function ChatPanel({ authSession, onLogout, onLogin }: ChatPanelP
               const taskType = (data.task || getTaskByEngine(data.engine as DiagramEngineType)) as DiagramTaskType | null;
               const engineType = data.engine as DiagramEngineType;
               if (taskType) setCurrentTask(taskType);
-              if (engineType) setCurrentEngine(engineType);
+              if (engineType) {
+                streamEngine = engineType;
+                setCurrentEngine(engineType);
+              }
               updateLastAssistantMessage({
                 taskType: taskType || undefined,
                 engineType: engineType || undefined,
@@ -2334,6 +2401,7 @@ export default function ChatPanel({ authSession, onLogout, onLogin }: ChatPanelP
                 setCurrentTask(taskType);
                 setCanvasTask(taskType);
               }
+              streamEngine = engineType;
               setCurrentEngine(engineType);
               setCanvasEngine(engineType);
               setCanvasPhase('designing');
@@ -2361,12 +2429,18 @@ export default function ChatPanel({ authSession, onLogout, onLogin }: ChatPanelP
               setCanvasPhase('generating');
               updateLastAssistantMessage({ content: t('chat.status.generating') });
               break;
-            case 'element':
+            case 'element': {
+              const activeEngine = streamEngine ?? useChatStore.getState().currentEngine ?? useChatStore.getState().canvasEngine;
+              if (activeEngine !== 'excalidraw') {
+                break;
+              }
               elementCount++;
               addPendingElement(data.content);
               updateLastAssistantMessage({ content: t('chat.status.drawing', { count: elementCount }) });
               break;
+            }
             case 'code':
+              if (validationBlocked) break;
               localCodeBuffer += (data.content || '');
               if (!codeFlushTimer) {
                 codeFlushTimer = setTimeout(() => {
@@ -2375,8 +2449,45 @@ export default function ChatPanel({ authSession, onLogout, onLogin }: ChatPanelP
                 }, 200);
               }
               break;
+            case 'validation': {
+              const raw = (data.validation && typeof data.validation === 'object'
+                ? data.validation
+                : data) as Record<string, unknown>;
+              const ok = Boolean(raw.ok);
+              const repairable = raw.repairable === undefined ? true : Boolean(raw.repairable);
+              const blocked = ok === false && repairable === false;
+              const engineType = typeof raw.engine_type === 'string'
+                ? raw.engine_type
+                : (typeof raw.engineType === 'string' ? raw.engineType : undefined);
+              const validationState: CanvasValidationState = {
+                ok,
+                engineType,
+                errors: Array.isArray(raw.errors) ? raw.errors.map(String) : [],
+                warnings: Array.isArray(raw.warnings) ? raw.warnings.map(String) : [],
+                repairable,
+                blocked,
+              };
+              validationBlocked = blocked;
+              setCanvasValidation(validationState);
+              if (blocked) {
+                if (codeFlushTimer) { clearTimeout(codeFlushTimer); codeFlushTimer = null; }
+                codeBuffer = '';
+                localCodeBuffer = '';
+                clearPendingElements();
+                setStreamingCode('');
+                setCanvasCode('');
+                if (engineType) {
+                  streamEngine = engineType as DiagramEngineType;
+                  setCurrentEngine(engineType as DiagramEngineType);
+                  setCanvasEngine(engineType as DiagramEngineType);
+                }
+              }
+              break;
+            }
             case 'code_complete':
-              codeBuffer = data.content;
+              if (!validationBlocked) {
+                codeBuffer = data.content;
+              }
               break;
             case 'code_end': {
               if (codeFlushTimer) { clearTimeout(codeFlushTimer); codeFlushTimer = null; }
@@ -2388,10 +2499,19 @@ export default function ChatPanel({ authSession, onLogout, onLogin }: ChatPanelP
                   ? { ...s, status: 'completed', duration: (Date.now() - s.startTime) / 1000 }
                   : s
               );
+              const activeEngine = streamEngine ?? useChatStore.getState().currentEngine ?? useChatStore.getState().canvasEngine;
               const pending = useChatStore.getState().pendingElements;
-              const finalCode = codeBuffer || (pending.length > 0 ? JSON.stringify(pending) : '');
+              const fallbackEmpty = activeEngine === 'excalidraw' ? '[]' : '';
+              const finalCode = validationBlocked
+                ? ''
+                : (codeBuffer || (activeEngine === 'excalidraw' && pending.length > 0 ? JSON.stringify(pending) : ''));
               if (finalCode) {
                 setCanvasCode(finalCode);
+                const state = useChatStore.getState();
+                if (state.currentTask) setCanvasTask(state.currentTask);
+                if (state.currentEngine) setCanvasEngine(state.currentEngine);
+              } else if (validationBlocked) {
+                setCanvasCode('');
                 const state = useChatStore.getState();
                 if (state.currentTask) setCanvasTask(state.currentTask);
                 if (state.currentEngine) setCanvasEngine(state.currentEngine);
@@ -2399,7 +2519,12 @@ export default function ChatPanel({ authSession, onLogout, onLogin }: ChatPanelP
               setCanvasPhase('done');
               setStreamingCode('');
               const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
-              updateLastAssistantMessage({ code: finalCode || '[]', content: t('chat.status.done', { seconds: elapsed }) });
+              updateLastAssistantMessage({
+                code: finalCode || fallbackEmpty,
+                content: validationBlocked
+                  ? t('chat.status.validationBlocked')
+                  : t('chat.status.done', { seconds: elapsed }),
+              });
               // Consume guest quota on successful diagram generation
               if (isGuest) {
                 void refreshGuestQuotaFromServer().then((quota) => {
@@ -2469,12 +2594,13 @@ export default function ChatPanel({ authSession, onLogout, onLogin }: ChatPanelP
     input, isStreaming, modelConfig, messages,
     canvasCode, canvasTask, canvasEngine, canvasDiagramId, canvasDiagramVersionId,
     conversationId, selectedAgent, addPendingElement, clearPendingElements, inputImages,
-    setConversationId, setCanvasDiagramId, setCanvasDiagramVersionId, t,
+    setConversationId, setCanvasDiagramId, setCanvasDiagramVersionId, setCanvasValidation, t,
   ]);
 
   const handleChangeDiagramType = useCallback((msg: Message, agent: DiagramAgentMeta) => {
     if (isStreaming) return;
     setTypeSwitchMessageId(null);
+    setCanvasValidation(null);
     if (msg.code) {
       clearPendingElements();
       setCanvasCode(msg.code);
@@ -2512,6 +2638,7 @@ export default function ChatPanel({ authSession, onLogout, onLogin }: ChatPanelP
     setDesignConcept,
     setCanvasPhase,
     setStreamingCode,
+    setCanvasValidation,
     canvasCode,
     canvasTask,
     canvasEngine,
@@ -2520,6 +2647,7 @@ export default function ChatPanel({ authSession, onLogout, onLogin }: ChatPanelP
   const handleRetryRender = useCallback((msg: Message) => {
     if (!msg.code || isStreaming) return;
     clearPendingElements();
+    setCanvasValidation(null);
     setCanvasCode(msg.code);
     if (msg.taskType) setCanvasTask(msg.taskType);
     if (msg.engineType) setCanvasEngine(msg.engineType);
@@ -2558,6 +2686,7 @@ export default function ChatPanel({ authSession, onLogout, onLogin }: ChatPanelP
     setDesignConcept,
     setCanvasPhase,
     setStreamingCode,
+    setCanvasValidation,
     requestCanvasRenderRetry,
     canvasTask,
     canvasDiagramId,
@@ -2576,15 +2705,24 @@ export default function ChatPanel({ authSession, onLogout, onLogin }: ChatPanelP
         currentDiagramVersionId,
       } = (e as CustomEvent).detail || {};
       if (text) {
+        const activeSelectedNode = useChatStore.getState().selectedNode;
+        const normalizedText = typeof text === 'string' ? text.trim() : '';
+        const isThreeLiveDirect =
+          activeSelectedNode?.type === 'three_live' ||
+          currentEngine === 'three_live' ||
+          (ENABLE_THREE_LIVE_CANVAS && /^@(?:three-live|three_live|3d|scene_3d)(?:\s|$)/i.test(normalizedText));
+        const forcedAgent = currentEngine === 'mermaid'
+          ? DIAGRAM_AGENTS.find((agent) => agent.id === 'mermaid') || null
+          : isThreeLiveDirect
+            ? DIAGRAM_AGENTS.find((agent) => agent.id === 'three_live') || null
+            : undefined;
         sendMessage(text, {
           currentCode,
           currentTask,
           currentEngine,
           currentDiagramId,
           currentDiagramVersionId,
-          forcedAgent: currentEngine === 'mermaid'
-            ? DIAGRAM_AGENTS.find((agent) => agent.id === 'mermaid') || null
-            : undefined,
+          forcedAgent,
           images: [],
           preserveInputImages: true,
         });
@@ -2622,9 +2760,14 @@ export default function ChatPanel({ authSession, onLogout, onLogin }: ChatPanelP
       case 'charts': return 'bg-pink-500/10 text-pink-400';
       case 'drawio': return 'bg-cyan-500/10 text-cyan-400';
       case 'infographic': return 'bg-rose-500/10 text-rose-400';
+      case 'three_live': return 'bg-sky-500/10 text-sky-400 ring-1 ring-sky-500/20';
       default: return 'bg-slate-500/10 text-slate-400';
     }
   };
+
+  const threeLiveAgent = ENABLE_THREE_LIVE_CANVAS
+    ? DIAGRAM_AGENTS.find((agent) => agent.id === 'three_live')
+    : undefined;
 
   const promptExamples = [
     { agent: DIAGRAM_AGENTS.find((agent) => agent.id === 'charts')!, text: t('chat.example.charts') },
@@ -2634,6 +2777,7 @@ export default function ChatPanel({ authSession, onLogout, onLogin }: ChatPanelP
     { agent: DIAGRAM_AGENTS.find((agent) => agent.id === 'mindmap')!, text: t('chat.example.mindmap') },
     { agent: DIAGRAM_AGENTS.find((agent) => agent.id === 'excalidraw')!, text: t('chat.example.excalidraw') },
     { agent: DIAGRAM_AGENTS.find((agent) => agent.id === 'infographic')!, text: t('chat.example.infographic') },
+    ...(threeLiveAgent ? [{ agent: threeLiveAgent, text: t('chat.example.three_live') }] : []),
   ];
 
   const detailOptions = [
@@ -2951,6 +3095,7 @@ export default function ChatPanel({ authSession, onLogout, onLogin }: ChatPanelP
                       }`}
                       onClick={() => {
                         clearPendingElements();
+                        setCanvasValidation(null);
                         setCanvasCode(msg.code!);
                         if (msg.taskType) setCanvasTask(msg.taskType);
                         if (msg.engineType) setCanvasEngine(msg.engineType);
@@ -3508,6 +3653,157 @@ export default function ChatPanel({ authSession, onLogout, onLogin }: ChatPanelP
                   <X style={{ width: 10, height: 10 }} />
                 </button>
               )}
+
+              {/* Quick Model Switcher Pill */}
+              {(availableModels.length > 0 || catalogIsAdmin || isLocalAdmin) && (() => {
+                const hasByok = Boolean(modelConfig?.api_key?.trim());
+                const effectiveId = hasByok
+                  ? (modelConfig?.model_id || t('models.switcher.byokLabel'))
+                  : (modelConfig?.model_id || catalogDefaultModel);
+                const matchedItem = availableModels.find((m) => m.model_id === effectiveId);
+                const pillLabel = hasByok
+                  ? `BYOK · ${effectiveId}`
+                  : (matchedItem?.display_name || effectiveId || t('models.switcher.defaultShort'));
+
+                return (
+                  <div style={{ position: 'relative' }}>
+                    <button
+                      type="button"
+                      data-testid="chat-model-switcher"
+                      onClick={() => setShowModelPicker((prev) => !prev)}
+                      title={t('models.switcher.title')}
+                      style={{
+                        display: 'flex', alignItems: 'center', gap: '5px',
+                        padding: '4px 10px',
+                        borderRadius: '8px',
+                        background: hasByok || (modelConfig?.model_id && modelConfig.model_id !== catalogDefaultModel)
+                          ? 'rgba(59,130,246,0.1)'
+                          : 'transparent',
+                        border: hasByok || (modelConfig?.model_id && modelConfig.model_id !== catalogDefaultModel)
+                          ? '1px solid rgba(59,130,246,0.35)'
+                          : '1px solid rgba(148,163,184,0.2)',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        color: hasByok || (modelConfig?.model_id && modelConfig.model_id !== catalogDefaultModel)
+                          ? '#3b82f6'
+                          : '#94a3b8',
+                        cursor: 'pointer',
+                        transition: 'all 0.15s',
+                        whiteSpace: 'nowrap',
+                        maxWidth: '175px',
+                      }}
+                    >
+                      <Brain style={{ width: 12, height: 12, flexShrink: 0, opacity: 0.85 }} />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {pillLabel}
+                      </span>
+                      <ChevronDown style={{ width: 12, height: 12, flexShrink: 0, opacity: 0.6 }} />
+                    </button>
+
+                    {showModelPicker && (
+                      <div
+                        ref={(el) => {
+                          if (!el) return;
+                          const handler = (e: MouseEvent) => {
+                            if (!el.contains(e.target as Node)) setShowModelPicker(false);
+                          };
+                          document.addEventListener('mousedown', handler);
+                          const obs = new MutationObserver(() => {
+                            if (!document.contains(el)) {
+                              document.removeEventListener('mousedown', handler);
+                              obs.disconnect();
+                            }
+                          });
+                          obs.observe(document.body, { childList: true, subtree: true });
+                        }}
+                        style={{
+                          position: 'absolute',
+                          bottom: '100%',
+                          right: 0,
+                          marginBottom: '6px',
+                          zIndex: 50,
+                          background: canvasMode === 'light' ? '#ffffff' : '#1e293b',
+                          border: canvasMode === 'light' ? '1px solid #cbd5e1' : '1px solid rgba(148,163,184,0.2)',
+                          borderRadius: '12px',
+                          padding: '4px',
+                          boxShadow: '0 12px 40px rgba(0,0,0,0.15)',
+                          minWidth: '230px',
+                          maxWidth: '290px',
+                        }}
+                      >
+                        <div style={{ padding: '4px 10px 6px', fontSize: '10px', fontWeight: 600, color: '#64748b' }}>
+                          {t('models.switcher.header')}
+                        </div>
+
+                        {availableModels.map((item) => {
+                          const isSelected = !hasByok && effectiveId === item.model_id;
+                          return (
+                            <button
+                              key={item.model_id}
+                              type="button"
+                              onClick={() => {
+                                if (item.model_id === catalogDefaultModel) {
+                                  setModelConfig(null);
+                                } else {
+                                  setModelConfig({ api_key: '', base_url: '', model_id: item.model_id });
+                                }
+                                setShowModelPicker(false);
+                              }}
+                              style={{
+                                width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'flex-start',
+                                padding: '6px 10px', borderRadius: '8px',
+                                background: isSelected ? (canvasMode === 'light' ? '#f1f5f9' : '#334155') : 'transparent',
+                                border: 'none', cursor: 'pointer', fontSize: '12px',
+                                color: canvasMode === 'light' ? '#334155' : '#e2e8f0', textAlign: 'left',
+                              }}
+                              onMouseEnter={(e) => (e.currentTarget.style.background = canvasMode === 'light' ? '#f1f5f9' : '#334155')}
+                              onMouseLeave={(e) => (e.currentTarget.style.background = isSelected ? (canvasMode === 'light' ? '#f1f5f9' : '#334155') : 'transparent')}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%' }}>
+                                <span style={{ fontWeight: isSelected ? 600 : 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {item.display_name || item.model_id}
+                                </span>
+                                <span style={{ fontSize: '10px', color: '#64748b', flexShrink: 0 }}>
+                                  {t(`models.tier.${item.access_tier}`)}
+                                </span>
+                                {isSelected && <Check style={{ width: 12, height: 12, color: '#3b82f6', marginLeft: 'auto', flexShrink: 0 }} />}
+                              </div>
+                              <span style={{ fontSize: '10px', color: '#64748b', fontFamily: 'monospace' }}>
+                                {item.model_id}
+                              </span>
+                            </button>
+                          );
+                        })}
+
+                        {(catalogIsAdmin || isLocalAdmin) && (
+                          <>
+                            <div style={{ height: '1px', background: 'rgba(148,163,184,0.15)', margin: '4px 8px' }} />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowModelPicker(false);
+                                setSettingsInitialSection('model');
+                                setSettingsOpen(true);
+                              }}
+                              style={{
+                                width: '100%', display: 'flex', alignItems: 'center', gap: '6px',
+                                padding: '7px 10px', borderRadius: '8px',
+                                background: 'transparent', border: 'none', cursor: 'pointer',
+                                fontSize: '11.5px', fontWeight: 600, color: '#3b82f6', textAlign: 'left',
+                              }}
+                              onMouseEnter={(e) => (e.currentTarget.style.background = canvasMode === 'light' ? '#eff6ff' : '#1e3a8a33')}
+                              onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                            >
+                              <Plus style={{ width: 13, height: 13 }} />
+                              <span>{t('models.switcher.manageModels')}</span>
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Right: Send button */}
@@ -3544,8 +3840,12 @@ export default function ChatPanel({ authSession, onLogout, onLogin }: ChatPanelP
       {/* Settings Modal */}
       <SettingsModal
         open={settingsOpen}
+        initialSection={settingsInitialSection}
         authSession={authSession}
-        onClose={() => setSettingsOpen(false)}
+        onClose={() => {
+          setSettingsOpen(false);
+          setSettingsInitialSection('appearance');
+        }}
         onLogout={onLogout}
         onClearConversation={() => {
           setSettingsOpen(false);

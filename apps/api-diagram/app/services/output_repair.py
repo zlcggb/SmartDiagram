@@ -9,7 +9,22 @@ from app.services.mermaid_sanitizer import normalize_mermaid_code
 from app.services.output_validation import validate_output
 
 
-CODE_FENCE_RE = re.compile(r"^```(?:json|xml|mermaid)?\s*|\s*```$", re.IGNORECASE)
+CODE_FENCE_RE = re.compile(
+    r"^```(?:json|xml|mermaid|javascript|js)?\s*|\s*```$",
+    re.IGNORECASE,
+)
+_SCRIPT_OPEN_RE = re.compile(r"^\s*<script(?:\s[^>]*)?>\s*", re.IGNORECASE)
+_SCRIPT_CLOSE_RE = re.compile(r"\s*</script>\s*$", re.IGNORECASE)
+_JS_HEX_TYPO_SEGMENT_RE = re.compile(
+    r'"(?:\\.|[^"\\])*"'
+    r"|'(?:\\.|[^'\\])*'"
+    r"|`(?:\\.|[^`\\])*`"
+    r"|//[^\r\n]*"
+    r"|/\*[\s\S]*?\*/"
+    r"|(?<![.\w$])0([0-9a-fA-F]{6})(?![.\w$])"
+)
+_HEX_ALPHA_RE = re.compile(r"[a-fA-F]")
+_VALID_ALT_RADIX_OR_EXP_RE = re.compile(r"^(?:[bB][01]{5}|[oO][0-7]{5}|[eE][0-9]{5})$")
 
 
 class RepairResult(TypedDict):
@@ -208,6 +223,56 @@ def _repair_drawio(content: str) -> tuple[str, list[str], list[str]]:
     return cleaned, rules, []
 
 
+def strip_three_live_wrappers(content: str) -> tuple[str, list[str]]:
+    """Strip outer markdown fences and <script> wrapper tags from Three-Live JS."""
+
+    cleaned, rules = _strip_code_fences(content)
+    stripped = cleaned.strip()
+    without_open = _SCRIPT_OPEN_RE.sub("", stripped)
+    without_both = _SCRIPT_CLOSE_RE.sub("", without_open).strip()
+    if without_both != stripped:
+        rules.append("three_live.strip_script_tags")
+        cleaned, extra_rules = _strip_code_fences(without_both)
+        rules.extend(extra_rules)
+        return cleaned.strip(), list(dict.fromkeys(rules))
+    if rules:
+        return stripped, list(dict.fromkeys(rules))
+    return content, []
+
+
+def repair_three_live_common_typos(content: str) -> tuple[str, list[str]]:
+    """Deterministically fix malformed 6-digit hex color literals missing `x` outside JS strings/comments."""
+
+    if not content:
+        return content, []
+
+    changed = False
+
+    def _replace(match: re.Match[str]) -> str:
+        nonlocal changed
+        hex6 = match.group(1)
+        if hex6 is None:
+            return match.group(0)
+        if not _HEX_ALPHA_RE.search(hex6) or _VALID_ALT_RADIX_OR_EXP_RE.fullmatch(hex6):
+            return match.group(0)
+        changed = True
+        return f"0x{hex6}"
+
+    repaired = _JS_HEX_TYPO_SEGMENT_RE.sub(_replace, content)
+    if changed:
+        return repaired, ["three_live.fix_hex_literal_typo"]
+    return content, []
+
+
+def _repair_three_live(content: str) -> tuple[str, list[str], list[str]]:
+    cleaned, rules = strip_three_live_wrappers(content)
+    cleaned, typo_rules = repair_three_live_common_typos(cleaned)
+    all_rules = list(dict.fromkeys([*rules, *typo_rules]))
+    if not cleaned.strip():
+        return cleaned, all_rules, ["Three-Live repair cannot infer missing scene code"]
+    return cleaned, all_rules, []
+
+
 def repair_output(engine_type: str | None, content: str) -> RepairResult:
     """Try deterministic repair and validate the repaired output."""
 
@@ -237,6 +302,16 @@ def repair_output(engine_type: str | None, content: str) -> RepairResult:
             "validation": original_validation,
             "errors": [],
         }
+    if not original_validation.get("repairable", True):
+        return {
+            "ok": False,
+            "repaired": False,
+            "engine_type": engine,
+            "content": content,
+            "applied_rules": [],
+            "validation": original_validation,
+            "errors": list(original_validation["errors"]),
+        }
 
     try:
         if engine == "flow":
@@ -253,6 +328,8 @@ def repair_output(engine_type: str | None, content: str) -> RepairResult:
             repaired_content, rules, errors = _repair_drawio(content)
         elif engine == "infographic":
             repaired_content, rules, errors = _repair_json_object(content, engine)
+        elif engine == "three_live":
+            repaired_content, rules, errors = _repair_three_live(content)
         elif is_office_artifact(engine):
             repaired_content, rules, errors = _repair_office_artifact(content, engine)
         else:

@@ -107,6 +107,7 @@ async def _persist_generated_diagram(
                     "export:basic",
                     "export:pdf",
                     "export:pptx",
+                    "export:3d",
                 ],
             )
 

@@ -8,6 +8,7 @@ export type DiagramEngineType =
   | 'infographic'
   | 'html_email'
   | 'web_report_html'
+  | 'three_live'
   | 'general';
 
 export type DiagramTaskType =
@@ -20,4 +21,5 @@ export type DiagramTaskType =
   | 'infographic'
   | 'html_email'
   | 'web_report_html'
+  | 'scene_3d'
   | 'general';

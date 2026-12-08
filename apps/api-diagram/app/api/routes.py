@@ -12,6 +12,7 @@ from fastapi.responses import StreamingResponse
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 from app.agents.orchestrator import graph
 from app.agents.catalog import get_task_for_engine
+from app.agents.router import EXPLICIT_MAPPINGS
 from app.artifacts.catalog import is_office_artifact
 from app.agents.drawio_agent import sanitize_drawio_xml
 from app.core.db import async_session
@@ -44,9 +45,11 @@ from app.services.long_term_memory_service import load_long_term_preferences
 from app.services.budget_service import evaluate_tenant_budget
 from app.services.user_quota_service import evaluate_user_budget
 from app.services.mermaid_sanitizer import normalize_mermaid_code
+from app.services.output_repair import strip_three_live_wrappers
 from app.services.output_validation import validate_output
 from app.services.permission_service import build_permission_context, permission_context_from_identity
 from app.services.identity_service import require_request_identity
+from app.services.model_access_service import sanitize_and_authorize_model_config
 from app.services.guest_quota_service import consume_guest_ai_quota
 from app.services.guest_quota_settings_service import evaluate_guest_budget, get_guest_quota_settings
 from app.services.guest_usage_service import record_guest_ai_usage
@@ -68,7 +71,27 @@ def normalize_generated_code(engine_type: str | None, content: str) -> str:
     if engine_type == "mermaid":
         normalized, _ = normalize_mermaid_code(content)
         return normalized
+    if engine_type == "three_live":
+        normalized, _ = strip_three_live_wrappers(content)
+        return normalized
     return content
+
+
+def _build_sse_validation_event(validation: dict) -> dict:
+    """Build SSE validation payload compatible with both flat and nested consumers."""
+
+    return {"type": "validation", **validation, "validation": validation}
+
+
+def _is_three_live_security_block(engine_type: str | None, validation: dict | None) -> bool:
+    """Return True when Three-Live validation failed with a non-repairable error."""
+
+    return (
+        engine_type == "three_live"
+        and bool(validation)
+        and not validation.get("ok", True)
+        and not validation.get("repairable", True)
+    )
 
 
 class StreamingTagParser:
@@ -80,11 +103,20 @@ class StreamingTagParser:
     for real-time rendering of diagram elements.
     """
 
-    def __init__(self):
+    def __init__(self, extract_json_elements: bool = True):
         self.buffer = ""
         self.in_design = False
         self.in_code = False
-        self.code_delimiters = ["<code>", "```json", "```xml", "```mermaid", "```"]
+        self.extract_json_elements = extract_json_elements
+        self.code_delimiters = [
+            "<code>",
+            "```javascript",
+            "```js",
+            "```json",
+            "```xml",
+            "```mermaid",
+            "```",
+        ]
         self.code_end_delimiters = ["</code>", "```"]
         # Raw XML mode for Draw.io (mxfile is part of code content, not a wrapper)
         self._is_raw_xml = False
@@ -204,6 +236,14 @@ class StreamingTagParser:
                     events.append({"type": "code_start"})
                     continue
                 elif code_match != -1:
+                    if matched_delim == "```":
+                        after_fence = self.buffer[code_match:]
+                        if any(
+                            d.startswith(after_fence)
+                            for d in self.code_delimiters
+                            if d != "```" and len(d) > len(after_fence)
+                        ):
+                            break
                     self.buffer = self.buffer[code_match + len(matched_delim):]
                     self.in_code = True
                     self._is_raw_xml = False
@@ -305,8 +345,8 @@ class StreamingTagParser:
                         self._raw_code += remaining
 
                         # Extract remaining JSON objects
-                        element_events = self._extract_objects()
-                        events.extend(element_events)
+                        if self.extract_json_elements:
+                            events.extend(self._extract_objects())
 
                         # Send full raw code for canvasCode store
                         events.append({"type": "code_complete", "content": self._raw_code.strip()})
@@ -323,8 +363,8 @@ class StreamingTagParser:
                             self._raw_code += new_content
 
                             # Extract complete JSON objects
-                            element_events = self._extract_objects()
-                            events.extend(element_events)
+                            if self.extract_json_elements:
+                                events.extend(self._extract_objects())
                             events.append({"type": "code", "content": new_content})
 
                             self.buffer = self.buffer[safe_len:]
@@ -405,8 +445,8 @@ class StreamingTagParser:
                     self._code_buffer += remaining
                     self._raw_code += remaining
                 # Final extraction attempt
-                element_events = self._extract_objects()
-                events.extend(element_events)
+                if self.extract_json_elements:
+                    events.extend(self._extract_objects())
                 if self._raw_code.strip():
                     events.append({"type": "code_complete", "content": self._raw_code.strip()})
                 events.append({"type": "code_end"})
@@ -484,7 +524,8 @@ def _build_messages(body: dict, conversation_memory_prompt: str = "") -> list:
         if msg_text.startswith("@"):
             at_end = msg_text.find(" ")
             if at_end > 0:
-                target_engine = msg_text[1:at_end].strip()
+                raw_tag = msg_text[:at_end].strip().lower()
+                target_engine = EXPLICIT_MAPPINGS.get(raw_tag, raw_tag[1:])
 
         is_cross_engine = bool(
             current_engine
@@ -757,6 +798,22 @@ async def chat_stream(request: Request):
         return {"error": "message is required"}
 
     identity = require_request_identity(request)
+    try:
+        async with async_session() as session:
+            authorized_model_config = await sanitize_and_authorize_model_config(
+                body.get("model_config"),
+                identity,
+                session=session,
+            )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning(f"Model catalog authorization DB fallback: {exc}")
+        authorized_model_config = await sanitize_and_authorize_model_config(
+            body.get("model_config"),
+            identity,
+            session=None,
+        )
     guest_quota_config: dict | None = None
     if identity.kind == "guest":
         client_ip = request.client.host if request.client else "unknown"
@@ -903,7 +960,11 @@ async def chat_stream(request: Request):
             logger.warning(f"Tenant budget check skipped: {exc}")
 
     async def event_generator():
-        parser = StreamingTagParser()
+        current_engine = body.get("current_engine") or body.get("current_agent", "")
+        current_task = body.get("current_task") or get_task_for_engine(current_engine)
+        parser = StreamingTagParser(
+            extract_json_elements=(current_engine == "excalidraw") if current_engine else True
+        )
         current_engine_name = ""  # Track which engine is active
         current_task_name = ""    # Track which task is active
         llm_ended = False        # Track if LLM step has ended
@@ -911,6 +972,8 @@ async def chat_stream(request: Request):
         execution_plan_sent = False
         execution_plan_events = []
         validation_events = []
+        latest_validation: dict | None = None
+        security_blocked = False
         audit_event_buffer = []
         tool_call_buffer = []
         design_code_override = ""
@@ -923,8 +986,73 @@ async def chat_stream(request: Request):
         latest_code = ""
         assistant_content = ""
 
-        current_engine = body.get("current_engine") or body.get("current_agent", "")
-        current_task = body.get("current_task") or get_task_for_engine(current_engine)
+        def _process_parsed_events(parsed_events: list[dict]) -> list[dict]:
+            nonlocal design_buffer, assistant_content, latest_code, latest_validation, security_blocked
+            outbound: list[dict] = []
+            for pe in parsed_events:
+                event_type = pe.get("type")
+                if event_type == "design":
+                    design_buffer += pe.get("content", "")
+                    outbound.append(pe)
+                elif event_type == "text":
+                    assistant_content += pe.get("content", "")
+                    outbound.append(pe)
+                elif event_type == "code_start":
+                    generating_label = (
+                        "生成办公产物"
+                        if is_office_artifact(current_engine_name)
+                        else "生成与绘制图表"
+                    )
+                    outbound.append(
+                        {
+                            "type": "status",
+                            "step_id": "generating",
+                            "content": generating_label,
+                            "action": "start",
+                        }
+                    )
+                    outbound.append(pe)
+                elif event_type == "code_complete":
+                    outbound.append(
+                        {"type": "status", "step_id": "generating", "action": "end"}
+                    )
+                    normalized_code = normalize_generated_code(
+                        current_engine_name,
+                        pe.get("content", ""),
+                    )
+                    validation = validate_output(current_engine_name, normalized_code)
+                    latest_validation = validation
+                    validation_event = _build_sse_validation_event(validation)
+                    validation_events.append(validation_event)
+                    outbound.append(validation_event)
+                    if _is_three_live_security_block(current_engine_name, validation):
+                        security_blocked = True
+                        latest_code = ""
+                        pe["content"] = ""
+                        outbound.append(pe)
+                        outbound.append(
+                            {
+                                "type": "error",
+                                "message": "; ".join(
+                                    validation.get("errors")
+                                    or ["Three-Live scene blocked by security validation."]
+                                ),
+                            }
+                        )
+                    else:
+                        security_blocked = False
+                        latest_code = normalized_code
+                        pe["content"] = normalized_code
+                        outbound.append(pe)
+                elif event_type == "code_end":
+                    if security_blocked:
+                        outbound.append({"type": "code_end", "code": ""})
+                    else:
+                        outbound.append(pe)
+                else:
+                    outbound.append(pe)
+            return outbound
+
         conversation_id = body.get("conversation_id") or body.get("conversationId") or create_conversation_id()
         current_diagram_id = body.get("current_diagram_id") or body.get("currentDiagramId")
         conversation_memory = {}
@@ -970,7 +1098,7 @@ async def chat_stream(request: Request):
         await persist_agent_run_start(
             run_id=run_id,
             permission_context=permission_context,
-            model_config=body.get("model_config"),
+            model_config=authorized_model_config,
             conversation_id=conversation_id,
             token_usage={
                 "estimated_input_tokens": runtime_guard["estimated_input_tokens"],
@@ -985,7 +1113,7 @@ async def chat_stream(request: Request):
             "intent": "",
             "task_type": "",
             "engine_type": "",
-            "model_config": body.get("model_config"),
+            "model_config": authorized_model_config,
             "current_code": body.get("current_code", ""),
             "current_task": current_task,
             "current_engine": current_engine,
@@ -1098,6 +1226,15 @@ async def chat_stream(request: Request):
                 name = event.get("name", "")
 
                 if kind == "on_chat_model_stream":
+                    langgraph_node = (event.get("metadata") or {}).get("langgraph_node", "")
+                    if langgraph_node in {
+                        "router",
+                        "planner_agent",
+                        "validator_agent",
+                        "repair_agent",
+                        "consistency_agent",
+                    }:
+                        continue
                     chunk = event.get("data", {}).get("chunk")
                     if chunk and hasattr(chunk, "content") and chunk.content:
                         text = extract_text_content(chunk.content)
@@ -1106,29 +1243,8 @@ async def chat_stream(request: Request):
                                 llm_ended = True
                                 yield f"data: {json.dumps({'type': 'status', 'step_id': 'llm', 'action': 'end'}, ensure_ascii=False)}\n\n"
                             parsed_events = parser.feed(text)
-                            for pe in parsed_events:
-                                if pe.get("type") == "design":
-                                    design_buffer += pe.get("content", "")
-                                elif pe.get("type") == "text":
-                                    assistant_content += pe.get("content", "")
-                                elif pe.get("type") == "code_start":
-                                    generating_label = "生成办公产物" if is_office_artifact(current_engine_name) else "生成与绘制图表"
-                                    yield f"data: {json.dumps({'type': 'status', 'step_id': 'generating', 'content': generating_label, 'action': 'start'}, ensure_ascii=False)}\n\n"
-                                elif pe.get("type") == "code_complete":
-                                    yield f"data: {json.dumps({'type': 'status', 'step_id': 'generating', 'action': 'end'}, ensure_ascii=False)}\n\n"
-                                    pe["content"] = normalize_generated_code(
-                                        current_engine_name,
-                                        pe.get("content", ""),
-                                    )
-                                    latest_code = pe.get("content", "")
-                                    validation = validate_output(
-                                        current_engine_name,
-                                        pe.get("content", ""),
-                                    )
-                                    validation_event = {"type": "validation", **validation}
-                                    validation_events.append(validation_event)
-                                    yield f"data: {json.dumps(validation_event, ensure_ascii=False)}\n\n"
-                                yield f"data: {json.dumps(pe, ensure_ascii=False)}\n\n"
+                            for outbound_event in _process_parsed_events(parsed_events):
+                                yield f"data: {json.dumps(outbound_event, ensure_ascii=False)}\n\n"
 
                 elif kind == "on_chain_end" and name == "router":
                     in_router = False
@@ -1138,6 +1254,7 @@ async def chat_stream(request: Request):
                         route_task = output.get("task_type", "") or get_task_for_engine(route_engine)
                         current_task_name = route_task or current_task_name
                         current_engine_name = route_engine or current_engine_name
+                        parser.extract_json_elements = current_engine_name == "excalidraw"
                         if current_task_name or current_engine_name:
                             yield f"data: {json.dumps({'type': 'route', 'task': current_task_name, 'engine': current_engine_name}, ensure_ascii=False)}\n\n"
                             if not execution_plan_sent:
@@ -1178,6 +1295,18 @@ async def chat_stream(request: Request):
                     if isinstance(output, dict):
                         audit_event_buffer.extend(output.get("audit_events") or [])
                         tool_call_buffer.extend(output.get("tool_calls") or [])
+                        node_validation = (
+                            (output.get("memory_context") or {}).get("validation") or {}
+                        ).get("result")
+                        if isinstance(node_validation, dict):
+                            latest_validation = node_validation
+                            if _is_three_live_security_block(current_engine_name, node_validation):
+                                security_blocked = True
+                                latest_code = ""
+                            if current_engine_name == "three_live":
+                                sse_val = _build_sse_validation_event(node_validation)
+                                validation_events.append(sse_val)
+                                yield f"data: {json.dumps(sse_val, ensure_ascii=False)}\n\n"
                         validator_event = _build_validator_event(output)
                         if validator_event:
                             yield f"data: {json.dumps(validator_event, ensure_ascii=False)}\n\n"
@@ -1191,6 +1320,13 @@ async def chat_stream(request: Request):
                         repair = (output.get("memory_context") or {}).get("repair") or {}
                         if repair.get("repaired") and repair.get("repaired_code"):
                             repair_code_override = repair.get("repaired_code", "")
+                        repair_validation = repair.get("validation")
+                        if isinstance(repair_validation, dict):
+                            latest_validation = repair_validation
+                            if current_engine_name == "three_live":
+                                sse_val = _build_sse_validation_event(repair_validation)
+                                validation_events.append(sse_val)
+                                yield f"data: {json.dumps(sse_val, ensure_ascii=False)}\n\n"
                         repair_event = _build_repair_event(output)
                         if repair_event:
                             yield f"data: {json.dumps(repair_event, ensure_ascii=False)}\n\n"
@@ -1254,6 +1390,7 @@ async def chat_stream(request: Request):
                         yield f"data: {json.dumps({'type': 'status', 'step_id': 'export', 'content': '准备导出计划', 'action': 'start'}, ensure_ascii=False)}\n\n"
                     elif name.endswith("_agent"):
                         current_engine_name = current_engine_name if name == "office_artifact_agent" else name.replace("_agent", "")
+                        parser.extract_json_elements = current_engine_name == "excalidraw"
                         if not current_task_name:
                             current_task_name = get_task_for_engine(current_engine_name)
                         yield f"data: {json.dumps({'type': 'agent', 'name': current_engine_name, 'task': current_task_name}, ensure_ascii=False)}\n\n"
@@ -1266,6 +1403,7 @@ async def chat_stream(request: Request):
                             "charts": "ECharts 数据图表",
                             "drawio": "Draw.io 架构图",
                             "infographic": "可视化信息图",
+                            "three_live": "3D 空间场景",
                             "html_email": "HTML 邮件",
                             "web_report_html": "HTML 网页分析稿",
                             "office_artifact": "办公产物",
@@ -1277,53 +1415,47 @@ async def chat_stream(request: Request):
                         yield f"data: {json.dumps({'type': 'status', 'step_id': 'agent', 'action': 'end'}, ensure_ascii=False)}\n\n"
                         yield f"data: {json.dumps({'type': 'status', 'step_id': 'llm', 'content': '构思方案与设计', 'action': 'start'}, ensure_ascii=False)}\n\n"
 
-            for pe in parser.flush():
-                if pe.get("type") == "design":
-                    design_buffer += pe.get("content", "")
-                elif pe.get("type") == "text":
-                    assistant_content += pe.get("content", "")
-                if pe.get("type") == "code_complete":
-                    yield f"data: {json.dumps({'type': 'status', 'step_id': 'generating', 'action': 'end'}, ensure_ascii=False)}\n\n"
-                    pe["content"] = normalize_generated_code(
-                        current_engine_name,
-                        pe.get("content", ""),
-                    )
-                    latest_code = pe.get("content", "")
-                    validation = validate_output(
-                        current_engine_name,
-                        pe.get("content", ""),
-                    )
-                    validation_event = {"type": "validation", **validation}
-                    validation_events.append(validation_event)
-                    yield f"data: {json.dumps(validation_event, ensure_ascii=False)}\n\n"
-                yield f"data: {json.dumps(pe, ensure_ascii=False)}\n\n"
+            for outbound_event in _process_parsed_events(parser.flush()):
+                yield f"data: {json.dumps(outbound_event, ensure_ascii=False)}\n\n"
 
             final_code_override = repair_code_override or design_code_override
-            if final_code_override and final_code_override != latest_code:
-                latest_code = final_code_override
-                validation = validate_output(current_engine_name, latest_code)
-                validation_event = {"type": "validation", **validation}
+            if not security_blocked and final_code_override and final_code_override != latest_code:
+                validation = validate_output(current_engine_name, final_code_override)
+                latest_validation = validation
+                validation_event = _build_sse_validation_event(validation)
                 validation_events.append(validation_event)
                 yield f"data: {json.dumps(validation_event, ensure_ascii=False)}\n\n"
-                yield f"data: {json.dumps({'type': 'code_complete', 'content': latest_code}, ensure_ascii=False)}\n\n"
-                yield f"data: {json.dumps({'type': 'code_end'}, ensure_ascii=False)}\n\n"
+                if _is_three_live_security_block(current_engine_name, validation):
+                    security_blocked = True
+                    latest_code = ""
+                    yield f"data: {json.dumps({'type': 'error', 'message': '; '.join(validation.get('errors') or ['Three-Live scene blocked by security validation.'])}, ensure_ascii=False)}\n\n"
+                    yield f"data: {json.dumps({'type': 'code_end', 'code': ''}, ensure_ascii=False)}\n\n"
+                else:
+                    latest_code = final_code_override
+                    yield f"data: {json.dumps({'type': 'code_complete', 'content': latest_code}, ensure_ascii=False)}\n\n"
+                    yield f"data: {json.dumps({'type': 'code_end'}, ensure_ascii=False)}\n\n"
 
             if consistency_needs_user_input:
                 assistant_content += "\n\n生成结果与企业知识约束存在冲突，已停止自动导出，等待人工确认。"
 
-            saved_diagram = await persist_generated_diagram(
-                permission_context=permission_context,
-                conversation_id=conversation_id,
-                user_message=user_message,
-                assistant_content=assistant_content,
-                diagram_code=latest_code,
-                design_concept=design_buffer,
-                task_type=current_task_name,
-                engine_type=current_engine_name,
-                validation_events=validation_events,
-                run_id=run_id,
-                diagram_id=current_diagram_id,
+            skip_persist_for_security = security_blocked or _is_three_live_security_block(
+                current_engine_name, latest_validation
             )
+            saved_diagram = None
+            if not skip_persist_for_security:
+                saved_diagram = await persist_generated_diagram(
+                    permission_context=permission_context,
+                    conversation_id=conversation_id,
+                    user_message=user_message,
+                    assistant_content=assistant_content,
+                    diagram_code=latest_code,
+                    design_concept=design_buffer,
+                    task_type=current_task_name,
+                    engine_type=current_engine_name,
+                    validation_events=validation_events,
+                    run_id=run_id,
+                    diagram_id=current_diagram_id,
+                )
             if saved_diagram:
                 yield f"data: {json.dumps({'type': 'diagram_saved', **saved_diagram}, ensure_ascii=False)}\n\n"
                 if consistency_needs_user_input:
@@ -1372,6 +1504,8 @@ async def chat_stream(request: Request):
                     "estimated_output_tokens": runtime_guard["estimated_output_tokens"],
                     "estimated_total_tokens": runtime_guard["estimated_total_tokens"],
                     "stream_event_count": loop_guard.event_count,
+                    "control_event_count": loop_guard.control_event_count,
+                    "token_chunk_count": loop_guard.token_chunk_count,
                 },
                 cost_estimate=runtime_guard["estimated_cost"],
                 trace_spans=trace_spans,
@@ -1390,6 +1524,8 @@ async def chat_stream(request: Request):
                     "message": stream_error,
                     "metadata": {
                         "stream_event_count": loop_guard.event_count,
+                        "control_event_count": loop_guard.control_event_count,
+                        "token_chunk_count": loop_guard.token_chunk_count,
                         "chain_start_counts": dict(loop_guard.chain_start_counts),
                     },
                 }
@@ -1413,6 +1549,8 @@ async def chat_stream(request: Request):
                     "estimated_output_tokens": runtime_guard["estimated_output_tokens"],
                     "estimated_total_tokens": runtime_guard["estimated_total_tokens"],
                     "stream_event_count": loop_guard.event_count,
+                    "control_event_count": loop_guard.control_event_count,
+                    "token_chunk_count": loop_guard.token_chunk_count,
                 },
                 cost_estimate=runtime_guard["estimated_cost"],
                 trace_spans=trace_spans,
@@ -1442,6 +1580,8 @@ async def chat_stream(request: Request):
                     "estimated_output_tokens": runtime_guard["estimated_output_tokens"],
                     "estimated_total_tokens": runtime_guard["estimated_total_tokens"],
                     "stream_event_count": loop_guard.event_count,
+                    "control_event_count": loop_guard.control_event_count,
+                    "token_chunk_count": loop_guard.token_chunk_count,
                 },
                 cost_estimate=runtime_guard["estimated_cost"],
                 trace_spans=trace_spans,

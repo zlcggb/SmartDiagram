@@ -22,19 +22,65 @@ class ValidationResult(TypedDict):
     repairable: bool
 
 
+_THREE_LIVE_MAX_WARNING_BYTES = 48 * 1024
+_THREE_LIVE_MAX_ERROR_BYTES = 128 * 1024
+
+_THREE_LIVE_SECURITY_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"import\s*\("), "dynamic import()"),
+    (re.compile(r"^\s*import\s+", re.MULTILINE), "static import statement"),
+    (re.compile(r"\brequire\s*\("), "require() call"),
+    (
+        re.compile(r"\b(fetch|XMLHttpRequest|WebSocket|EventSource|navigator\.sendBeacon)\b"),
+        "network API",
+    ),
+    (
+        re.compile(
+            r"\b(window|document|globalThis|localStorage|sessionStorage|indexedDB|cookie)\b"
+        ),
+        "DOM/global/storage access",
+    ),
+    (
+        re.compile(r"\b(eval|Function|setTimeout|setInterval|Proxy|Reflect\.construct)\b"),
+        "dynamic code execution or timer",
+    ),
+    (re.compile(r"__proto__"), "__proto__ prototype pollution"),
+    (
+        re.compile(r"constructor\s*\[\s*['\"]constructor['\"]\s*\]"),
+        "constructor chain escape",
+    ),
+)
+
+_THREE_LIVE_AMBIGUOUS_GLOBAL_RE = re.compile(r"(?<![.\w$])(?:self|parent|top)\b(?!\s*:)")
+_JS_COMMENT_AND_STRING_RE = re.compile(
+    r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|`(?:\\.|[^`\\])*`|//[^\n]*|/\*[\s\S]*?\*/'
+)
+
+
+def _strip_js_comments(source: str, strip_strings: bool = False) -> str:
+    def _replace(match: re.Match[str]) -> str:
+        token = match.group(0)
+        if token.startswith("/"):
+            return " "
+        return '""' if strip_strings else token
+
+    return _JS_COMMENT_AND_STRING_RE.sub(_replace, source)
+
+
 def _result(
     engine_type: str,
     errors: list[str] | None = None,
     warnings: list[str] | None = None,
+    repairable: bool | None = None,
 ) -> ValidationResult:
     error_list = errors or []
     warning_list = warnings or []
+    is_repairable = bool(error_list) if repairable is None else repairable
     return {
         "ok": not error_list,
         "engine_type": engine_type,
         "errors": error_list,
         "warnings": warning_list,
-        "repairable": bool(error_list),
+        "repairable": is_repairable,
     }
 
 
@@ -187,6 +233,77 @@ def _validate_office_artifact(engine_type: str, content: str) -> ValidationResul
     return _result(engine_type, errors, warnings)
 
 
+def find_three_live_security_violations(content: str) -> list[str]:
+    """Scan a Three-Live scene script for forbidden high-risk primitives."""
+
+    comment_stripped = _strip_js_comments(content, strip_strings=False)
+    code_only = _strip_js_comments(content, strip_strings=True)
+    violations: list[str] = []
+    for pattern, label in _THREE_LIVE_SECURITY_PATTERNS:
+        if pattern.search(comment_stripped):
+            violations.append(
+                f"[SECURITY_BLOCKED] Forbidden {label} detected in Three-Live script"
+            )
+    if _THREE_LIVE_AMBIGUOUS_GLOBAL_RE.search(code_only):
+        violations.append(
+            "[SECURITY_BLOCKED] Forbidden DOM/global/storage access detected in Three-Live script"
+        )
+    return violations
+
+
+def _validate_three_live(content: str) -> ValidationResult:
+    stripped = content.strip()
+    if not stripped:
+        return _result("three_live", ["Three-Live scene script is empty"], repairable=True)
+
+    size_bytes = len(stripped.encode("utf-8"))
+    if size_bytes > _THREE_LIVE_MAX_ERROR_BYTES:
+        return _result(
+            "three_live",
+            [f"Three-Live scene script exceeds 128KB limit ({size_bytes} bytes)"],
+            repairable=False,
+        )
+
+    warnings: list[str] = []
+    if size_bytes > _THREE_LIVE_MAX_WARNING_BYTES:
+        warnings.append(
+            f"Three-Live scene script exceeds 48KB ({size_bytes} bytes); consider simplifying geometry"
+        )
+
+    violations = find_three_live_security_violations(stripped)
+    if violations:
+        return _result("three_live", violations, warnings=warnings, repairable=False)
+
+    errors: list[str] = []
+    if "THREE." not in stripped:
+        errors.append("Three-Live scene script must reference THREE.* constructors")
+    if "scene.add" not in stripped:
+        errors.append("Three-Live scene script must add objects via scene.add(...)")
+    if "Light" not in stripped:
+        warnings.append("Three-Live scene script has no Light; scene may render dark")
+    if ".name" not in stripped:
+        warnings.append(
+            "Three-Live scene script sets no mesh.name labels; interactive part targeting may be limited"
+        )
+    if (
+        ".userData.label" not in stripped
+        and "userData['label']" not in stripped
+        and 'userData["label"]' not in stripped
+    ):
+        warnings.append(
+            "Three-Live 场景缺少 node.userData.label 语义标注，画布将回退展示英文节点 ID；建议补充中文部件标注。"
+        )
+    if stripped.startswith("```") or "<script" in stripped.lower():
+        warnings.append("Three-Live scene script still contains markdown fences or <script> tags")
+
+    return _result(
+        "three_live",
+        errors=errors,
+        warnings=warnings,
+        repairable=bool(errors),
+    )
+
+
 def validate_output(engine_type: str | None, content: str) -> ValidationResult:
     """Validate generated diagram code for the selected rendering engine."""
 
@@ -205,6 +322,8 @@ def validate_output(engine_type: str | None, content: str) -> ValidationResult:
         return _validate_mindmap(content)
     if engine == "infographic":
         return _validate_json_object_engine(engine, content)
+    if engine == "three_live":
+        return _validate_three_live(content)
     if is_office_artifact(engine):
         return _validate_office_artifact(engine, content)
     return _result(engine)

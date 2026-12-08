@@ -50,6 +50,11 @@ ENGINE_OUTPUT_CONTRACTS: dict[str, dict[str, Any]] = {
         "required": ["layout", "blocks"],
         "validator": "infographic_dsl",
     },
+    "three_live": {
+        "format": "three_live_script",
+        "required": ["three_scene_calls", "lighting", "mesh_names"],
+        "validator": "three_live_script",
+    },
     "html_email": {
         "format": "office_artifact_dsl",
         "required": ["artifact_type", "email.subject", "sections"],
