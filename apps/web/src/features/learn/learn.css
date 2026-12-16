@@ -136,7 +136,7 @@
 .learn-shell .learn-markdown h2 {
   font-size: 1.08rem;
   padding-bottom: 0.35em;
-  border-bottom: 1px solid var(--learn-line);
+  border-bottom: 1.5px dashed rgba(148, 163, 184, 0.45);
 }
 
 .learn-shell .learn-markdown h3 {
@@ -149,16 +149,18 @@
 .learn-shell .learn-markdown h3::before {
   content: "";
   display: inline-block;
-  width: 3px;
-  height: 0.95em;
-  border-radius: 9999px;
+  width: 5px;
+  height: 1em;
+  border-radius: 2px 5px 3px 4px;
   background: var(--learn-blue);
+  transform: rotate(-6deg);
   flex-shrink: 0;
 }
 
 .learn-shell .learn-markdown p {
   margin-top: 0;
   margin-bottom: 0.9em;
+  line-height: 1.84;
   color: #27303f;
 }
 
@@ -179,6 +181,7 @@
 
 .learn-shell .learn-markdown li {
   margin-bottom: 0.45em;
+  line-height: 1.84;
   color: #27303f;
 }
 
@@ -194,6 +197,28 @@
 .learn-shell .learn-markdown strong {
   font-weight: 660;
   color: #0f172a;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  padding: 0.02em 0.28em;
+  border-radius: 4px 7px 3px 6px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 28' preserveAspectRatio='none'%3E%3Cpath d='M2.5 11.2Q32 9.4 62 10.6T118.5 9.8L116.2 25.8Q84 26.8 54 25.6T0.8 25.2Z' fill='%23fef9c3' fill-opacity='0.58'/%3E%3Cpath d='M1.2 12.6Q38 11 74 12T119.2 11.2L117.4 26.2Q82 25.1 46 26.1T1.8 25.7Z' fill='%23fef08a' fill-opacity='0.72'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
+
+.learn-shell .learn-markdown :is(th, pre, code, a) strong {
+  background-image: none;
+  padding: 0;
+  border-radius: 0;
+  color: inherit;
+}
+
+.learn-shell .learn-markdown blockquote strong {
+  background-image: none;
+  padding: 0;
+  border-radius: 0;
+  color: #0f172a;
+  font-weight: 700;
 }
 
 .learn-shell .learn-markdown a {
@@ -208,10 +233,11 @@
 
 .learn-shell .learn-markdown blockquote {
   margin: 1em 0;
-  padding: 0.7em 1em;
-  border-left: 3px solid var(--learn-blue);
+  padding: 0.78em 1.05em;
+  border-left: 3.5px solid #f59e0b;
   border-radius: 0 var(--learn-radius-sm) var(--learn-radius-sm) 0;
-  background: rgba(0, 113, 227, 0.05);
+  background: linear-gradient(135deg, #fffdf2 0%, #fef9e7 100%);
+  box-shadow: 0 2px 8px rgba(180, 83, 9, 0.06);
   color: #334155;
 }
 
@@ -273,6 +299,124 @@
   background: rgba(15, 23, 42, 0.055);
   color: #0f4c81;
   border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+/* ── 手绘读书笔记：手账纸面底纹、和纸胶带、跨行荧光笔与语义标注（.learn-note-* / .learn-rough-*） ── */
+.learn-shell .learn-note-paper {
+  background-color: #fffef9;
+  background-image: radial-gradient(rgba(148, 163, 184, 0.16) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.learn-shell .learn-washi-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.16rem 0.62rem;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  color: #334155;
+  background: linear-gradient(
+    125deg,
+    rgba(254, 240, 138, 0.62) 0%,
+    rgba(224, 242, 254, 0.56) 100%
+  );
+  border-top: 1px dashed rgba(148, 163, 184, 0.45);
+  border-bottom: 1px dashed rgba(148, 163, 184, 0.45);
+  border-left: 2px solid rgba(245, 158, 11, 0.38);
+  border-right: 2px solid rgba(56, 189, 248, 0.34);
+  border-radius: 2px 6px 3px 5px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  transform: rotate(-0.8deg);
+}
+
+.learn-shell .learn-rough-mark {
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  padding: 0.03em 0.32em;
+  margin: 0 0.06em;
+  border-radius: 5px 8px 4px 7px;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  color: #0f172a;
+  font-weight: 600;
+}
+
+/* 阳光柠檬黄（rgba(253, 224, 71, 0.56) 与 #fef08a 微层次） */
+.learn-shell .learn-rough-mark,
+.learn-shell .learn-rough-mark-yellow {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 28' preserveAspectRatio='none'%3E%3Cpath d='M2.5 11.2Q32 9.4 62 10.6T118.5 9.8L116.2 25.8Q84 26.8 54 25.6T0.8 25.2Z' fill='%23fef08a' fill-opacity='0.68'/%3E%3Cpath d='M1.2 12.6Q38 11 74 12T119.2 11.2L117.4 26.2Q82 25.1 46 26.1T1.8 25.7Z' fill='%23fde047' fill-opacity='0.56'/%3E%3C/svg%3E");
+}
+
+/* 知性晴空蓝（rgba(125, 211, 252, 0.42) 与 #bae6fd 微层次） */
+.learn-shell .learn-rough-mark-sky {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 28' preserveAspectRatio='none'%3E%3Cpath d='M2.5 11.2Q32 9.4 62 10.6T118.5 9.8L116.2 25.8Q84 26.8 54 25.6T0.8 25.2Z' fill='%23bae6fd' fill-opacity='0.54'/%3E%3Cpath d='M1.2 12.6Q38 11 74 12T119.2 11.2L117.4 26.2Q82 25.1 46 26.1T1.8 25.7Z' fill='%237dd3fc' fill-opacity='0.42'/%3E%3C/svg%3E");
+}
+
+/* 破局薄荷绿（rgba(110, 231, 183, 0.42) 与 #a7f3d0 微层次） */
+.learn-shell .learn-rough-mark-mint {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 28' preserveAspectRatio='none'%3E%3Cpath d='M2.5 11.2Q32 9.4 62 10.6T118.5 9.8L116.2 25.8Q84 26.8 54 25.6T0.8 25.2Z' fill='%23a7f3d0' fill-opacity='0.54'/%3E%3Cpath d='M1.2 12.6Q38 11 74 12T119.2 11.2L117.4 26.2Q82 25.1 46 26.1T1.8 25.7Z' fill='%236ee7b7' fill-opacity='0.42'/%3E%3C/svg%3E");
+}
+
+/* 警示蜜桃珊瑚（rgba(253, 164, 175, 0.40) 与 #fecdd3 微层次） */
+.learn-shell .learn-rough-mark-coral {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 28' preserveAspectRatio='none'%3E%3Cpath d='M2.5 11.2Q32 9.4 62 10.6T118.5 9.8L116.2 25.8Q84 26.8 54 25.6T0.8 25.2Z' fill='%23fecdd3' fill-opacity='0.52'/%3E%3Cpath d='M1.2 12.6Q38 11 74 12T119.2 11.2L117.4 26.2Q82 25.1 46 26.1T1.8 25.7Z' fill='%23fda4af' fill-opacity='0.40'/%3E%3C/svg%3E");
+}
+
+.learn-shell .learn-rough-metric {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: #b45309;
+  padding: 0 0.18em;
+  background-image: linear-gradient(
+    transparent 72%,
+    rgba(245, 158, 11, 0.28) 72%,
+    rgba(245, 158, 11, 0.28) 95%,
+    transparent 95%
+  );
+  border-radius: 3px;
+}
+
+.learn-shell .learn-rough-tool {
+  display: inline-block;
+  padding: 0.02em 0.36em;
+  margin: 0 0.08em;
+  border-radius: 5px;
+  background: rgba(239, 246, 255, 0.92);
+  border-bottom: 1.5px dashed rgba(37, 99, 235, 0.45);
+  color: #1d4ed8;
+  font-weight: 600;
+  font-size: 0.94em;
+}
+
+.learn-shell .learn-rough-code {
+  display: inline-block;
+  padding: 0.03em 0.35em;
+  margin: 0 0.08em;
+  border-radius: 5px;
+  background: rgba(241, 245, 249, 0.95);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #334155;
+  font-family: var(--learn-font-mono);
+  font-size: 0.86em;
+  font-weight: 500;
+}
+
+@keyframes learnRoughDraw {
+  from {
+    stroke-dashoffset: var(--rough-len, 240);
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.learn-shell .learn-rough-draw {
+  stroke-dasharray: var(--rough-len, 240);
+  stroke-dashoffset: var(--rough-len, 240);
+  animation: learnRoughDraw 420ms var(--learn-ease) both;
 }
 
 /* ── 高亮代码块表面与语法着色（.learn-code-surface） ───────────────────── */
@@ -883,4 +1027,294 @@
 
 .learn-shell .learn-tutor-markdown .katex {
   font-size: 1.02em;
+}
+
+/* ── AI 开源雷达 & 团队项目分享工作台（.learn-radar-*） ───────────────────── */
+.learn-shell dialog.learn-radar-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.learn-shell dialog.learn-radar-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.learn-shell .learn-radar-paper-grid {
+  background-color: var(--learn-canvas);
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.learn-shell .learn-radar-field :is(input, textarea, select):is(:user-invalid, .learn-user-invalid) {
+  border-color: var(--learn-red);
+  background-color: rgba(220, 38, 38, 0.035);
+}
+
+.learn-shell .learn-longpress-img {
+  -webkit-touch-callout: default;
+  user-select: auto;
+}
+
+/* 备选项目卡网格：默认双列并排紧凑展示，单卡展开实战工作台时自动跨满整行 */
+.learn-shell .learn-radar-runner-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.875rem;
+}
+
+@media (min-width: 640px) {
+  .learn-shell .learn-radar-runner-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .learn-shell .learn-radar-runner-card[data-expanded="true"] {
+    grid-column: 1 / -1;
+  }
+}
+
+/* 实战工作台双 Tab：通过底边强调条而非仅颜色区分激活态（WCAG 1.4.1） */
+.learn-shell .learn-radar-tabs [role="tab"] {
+  position: relative;
+}
+
+.learn-shell .learn-radar-tabs [role="tab"][aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0.65rem;
+  inset-block-end: 0;
+  border-block-end: 2.5px solid var(--learn-blue);
+  border-radius: 9999px;
+}
+
+/* AI 导入提示词深色高对比可读排版 */
+.learn-shell .learn-radar-prompt-pre {
+  margin: 0;
+  padding: 0.9rem 1rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--learn-font-mono);
+  font-size: 12px;
+  line-height: 1.65;
+  color: #e6edf3;
+  max-height: 300px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+}
+
+/* 概念配图容器与悬浮微缩放 */
+.learn-shell .learn-radar-image-frame img {
+  transition: transform 0.35s var(--learn-ease);
+}
+
+.learn-shell .learn-radar-image-frame:hover img {
+  transform: scale(1.02);
+}
+
+/* 实时生成进度条平滑过渡 */
+.learn-shell .learn-radar-progress-fill {
+  transition: width 0.42s var(--learn-ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .learn-shell .learn-collapsible,
+  .learn-shell .learn-radar-image-frame img,
+  .learn-shell .learn-radar-progress-fill {
+    transition: none;
+  }
+
+  .learn-shell .learn-radar-image-frame:hover img {
+    transform: none;
+  }
+
+  .learn-shell .learn-rough-draw {
+    animation: none !important;
+    stroke-dashoffset: 0 !important;
+  }
+}
+
+/* ── 《AI 创客大陆》16-bit 像素闯关世界地图（.learn-pixel-*） ─────────────── */
+.learn-pixel-world-bg {
+  background-color: #74cbe8;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64' shape-rendering='crispEdges'%3E%3Crect x='8' y='12' width='12' height='2' fill='%23ffffff' fill-opacity='0.28'/%3E%3Crect x='12' y='10' width='4' height='2' fill='%23e0f7ff' fill-opacity='0.34'/%3E%3Crect x='40' y='44' width='14' height='2' fill='%23ffffff' fill-opacity='0.24'/%3E%3Crect x='44' y='42' width='6' height='2' fill='%23e0f7ff' fill-opacity='0.3'/%3E%3Crect x='24' y='30' width='6' height='2' fill='%2338a3cc' fill-opacity='0.22'/%3E%3C/svg%3E"),
+    linear-gradient(180deg, #8ad8f0 0%, #74cbe8 48%, #5abde0 100%);
+  background-size: 64px 64px, 100% 100%;
+  image-rendering: pixelated;
+}
+
+.learn-pixel-box {
+  border: 3px solid #2c1e16;
+  border-radius: 0;
+  box-shadow:
+    4px 4px 0 #2c1e16,
+    inset -2px -2px 0 rgba(180, 132, 76, 0.22),
+    inset 2px 2px 0 rgba(255, 255, 255, 0.85);
+}
+
+.learn-pixel-tag {
+  border: 2px solid #2c1e16;
+  border-radius: 0;
+  box-shadow: 1px 1px 0 #2c1e16;
+}
+
+.learn-pixel-btn {
+  cursor: pointer;
+  border-radius: 0;
+  transition:
+    transform 0.12s steps(2, end),
+    box-shadow 0.12s steps(2, end),
+    background-color 0.15s ease;
+}
+
+.learn-pixel-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 #2c1e16;
+}
+
+.learn-pixel-btn:focus-visible,
+.learn-pixel-node-btn:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 3px;
+  box-shadow:
+    0 0 0 5px #fef08a,
+    4px 4px 0 #2c1e16;
+}
+
+.learn-pixel-node-btn {
+  cursor: pointer;
+  border-radius: 0;
+}
+
+.learn-pixel-tooltip {
+  box-shadow:
+    5px 5px 0 rgba(44, 30, 22, 0.92),
+    inset 0 0 0 2px #f5e6c8;
+  z-index: 60;
+}
+
+.learn-pixel-xp-fill {
+  background-image: repeating-linear-gradient(
+    90deg,
+    transparent,
+    transparent 10px,
+    rgba(255, 255, 255, 0.28) 10px,
+    rgba(255, 255, 255, 0.28) 12px
+  );
+}
+
+@keyframes learn-pixel-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes learn-pixel-bob-subtle {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+@keyframes learn-pixel-flag-wave {
+  0%,
+  100% {
+    transform: translateY(0) skewX(0deg);
+  }
+  50% {
+    transform: translateY(-1px) skewX(-3deg);
+  }
+}
+
+@keyframes learn-pixel-drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(10px, -3px, 0);
+  }
+}
+
+@keyframes learn-pixel-sparkle {
+  0%,
+  100% {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.48;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes learn-pixel-path-flow {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+@keyframes learn-pixel-tip-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .learn-pixel-bob {
+    animation: learn-pixel-bob 1.1s steps(2, end) infinite;
+  }
+
+  .learn-pixel-bob-subtle {
+    animation: learn-pixel-bob-subtle 1.4s steps(2, end) infinite;
+  }
+
+  .learn-pixel-flag-wave {
+    animation: learn-pixel-flag-wave 1.5s steps(2, end) infinite;
+  }
+
+  .learn-pixel-drift {
+    animation: learn-pixel-drift 7.5s ease-in-out infinite;
+  }
+
+  .learn-pixel-sparkle {
+    animation: learn-pixel-sparkle 1.8s ease-in-out infinite;
+  }
+
+  .learn-pixel-path-flow {
+    animation: learn-pixel-path-flow 1.2s linear infinite;
+  }
+
+  .learn-pixel-tooltip {
+    animation: learn-pixel-tip-in 0.14s ease-out both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .learn-pixel-bob,
+  .learn-pixel-bob-subtle,
+  .learn-pixel-flag-wave,
+  .learn-pixel-drift,
+  .learn-pixel-sparkle,
+  .learn-pixel-path-flow,
+  .learn-pixel-tooltip,
+  .learn-pixel-btn,
+  .learn-pixel-xp-fill {
+    animation: none !important;
+    transition: none !important;
+  }
 }

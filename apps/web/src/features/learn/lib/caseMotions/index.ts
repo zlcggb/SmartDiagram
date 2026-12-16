@@ -27,6 +27,12 @@ import { mm05ConsistentMediaGenMotions } from './mm-05-consistent-media-gen.ts';
 import { mm06EdgeVisionCoachMotions } from './mm-06-edge-vision-coach.ts';
 import { mm07NarrationVideoDirectorMotions } from './mm-07-narration-video-director.ts';
 import { mm08ThreeLive3dMotions } from './mm-08-three-live-3d.ts';
+import { pro01DesignEmpathyMotions } from './pro-01-design-empathy.ts';
+import { pro02IdeatePrototypeMotions } from './pro-02-ideate-prototype.ts';
+import { pro03EditorGithubMotions } from './pro-03-editor-github.ts';
+import { pro04DataStorageMotions } from './pro-04-data-storage.ts';
+import { pro05DeployNetlifyMotions } from './pro-05-deploy-netlify.ts';
+import { pro06DeployAliyunMotions } from './pro-06-deploy-aliyun.ts';
 import { sec01IndirectInjectionMotions } from './sec-01-indirect-injection.ts';
 import { sec02PiiDlpGatewayMotions } from './sec-02-pii-dlp-gateway.ts';
 import { sec03DurableAsyncQueueMotions } from './sec-03-durable-async-queue.ts';
@@ -57,6 +63,12 @@ export type {
 } from './types.ts';
 
 const CASE_MOTIONS: Record<string, NodeCaseMotionSpec> = {
+  'pro-01-design-empathy': pro01DesignEmpathyMotions,
+  'pro-02-ideate-prototype': pro02IdeatePrototypeMotions,
+  'pro-03-editor-github': pro03EditorGithubMotions,
+  'pro-04-data-storage': pro04DataStorageMotions,
+  'pro-05-deploy-netlify': pro05DeployNetlifyMotions,
+  'pro-06-deploy-aliyun': pro06DeployAliyunMotions,
   'work-01-tool-map': work01ToolMapMotions,
   'work-02-context-rule': work02ContextRuleMotions,
   'work-03-spec-prompt': work03SpecPromptMotions,

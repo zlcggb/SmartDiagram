@@ -3,16 +3,23 @@ import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
+  CloudUpload,
   Compass,
   Filter,
+  GitBranch,
   GraduationCap,
+  HardDrive,
   Loader2,
+  Map as MapIcon,
   RefreshCw,
   Sparkles,
   X,
 } from 'lucide-react';
+import { usePlatformAuth } from '@/shared/store/authStore';
+import { LearnCenterSwitcher } from '../components/LearnCenterSwitcher';
 import { LearningPathCanvas } from '../components/LearningPathCanvas';
 import { NodeDetailDrawer } from '../components/NodeDetailDrawer';
+import { PixelStoryWorldMap } from '../components/PixelStoryWorldMap';
 import { ProgressOverviewModal } from '../components/ProgressOverviewModal';
 import type { LearningPathSummary, ProgressUpdatePayload } from '../lib/types';
 import { useLearnStore } from '../store/learnStore';
@@ -24,21 +31,23 @@ const MIN_CANVAS_WIDTH = 320;
 const DRAWER_WIDTH_STORAGE_KEY = 'smartdiagram.learn.drawerWidth.v2';
 
 const COMPACT_PATH_LABELS: Record<string, string> = {
-  'ai-work-mastery': 'AI 提效与方法论',
-  'react-ai-app': 'React AI 产品',
-  'python-ai-system': 'Python AI 系统',
-  'multimodal-ai-app': '多模态与音视频',
-  'agent-memory-evals': '记忆与评测飞轮',
-  'ai-security-scale': 'AI 安全与规模化',
+  'ai-maker-prologue': '0 · 灵感新手村',
+  'ai-work-mastery': '1 · AI 提效方法论',
+  'react-ai-app': '2 · React AI 产品',
+  'python-ai-system': '3 · Python AI 系统',
+  'multimodal-ai-app': '4 · 多模态音视频',
+  'agent-memory-evals': '5 · 记忆评测飞轮',
+  'ai-security-scale': '6 · 安全与规模化',
 };
 
 const COMPACT_TRACK_LABELS: Record<LearningPathSummary['track'], string> = {
-  core: 'AI 提效与方法论',
-  frontend: 'React AI 产品',
-  backend: 'Python AI 系统',
-  multimodal: '多模态与音视频',
-  evals: '记忆与评测飞轮',
-  ops: 'AI 安全与规模化',
+  prologue: '0 · 灵感新手村',
+  core: '1 · AI 提效方法论',
+  frontend: '2 · React AI 产品',
+  backend: '3 · Python AI 系统',
+  multimodal: '4 · 多模态音视频',
+  evals: '5 · 记忆评测飞轮',
+  ops: '6 · 安全与规模化',
 };
 
 function getCompactPathLabel(path: LearningPathSummary): string {
@@ -131,17 +140,27 @@ export function LearnHomePage() {
   const nodeDetail = useLearnStore((s) => s.nodeDetail);
   const overview = useLearnStore((s) => s.overview);
   const stageFilter = useLearnStore((s) => s.stageFilter);
+  const viewMode = useLearnStore((s) => s.viewMode);
+  const worldGraphs = useLearnStore((s) => s.worldGraphs);
+  const loadingWorldGraphs = useLearnStore((s) => s.loadingWorldGraphs);
   const loadingPaths = useLearnStore((s) => s.loadingPaths);
   const loadingGraph = useLearnStore((s) => s.loadingGraph);
   const loadingNode = useLearnStore((s) => s.loadingNode);
   const savingProgress = useLearnStore((s) => s.savingProgress);
+  const syncingLocalProgress = useLearnStore((s) => s.syncingLocalProgress);
   const error = useLearnStore((s) => s.error);
   const overviewOpen = useLearnStore((s) => s.overviewOpen);
 
+  const authUserId = usePlatformAuth((s) => s.session?.user.id ?? null);
+  const openLogin = usePlatformAuth((s) => s.openLogin);
+
   const loadPaths = useLearnStore((s) => s.loadPaths);
+  const reloadForAuthChange = useLearnStore((s) => s.reloadForAuthChange);
   const selectPath = useLearnStore((s) => s.selectPath);
+  const selectWorldNode = useLearnStore((s) => s.selectWorldNode);
   const selectNode = useLearnStore((s) => s.selectNode);
   const setStageFilter = useLearnStore((s) => s.setStageFilter);
+  const setViewMode = useLearnStore((s) => s.setViewMode);
   const saveNodeProgress = useLearnStore((s) => s.saveNodeProgress);
   const loadOverview = useLearnStore((s) => s.loadOverview);
   const setOverviewOpen = useLearnStore((s) => s.setOverviewOpen);
@@ -157,6 +176,8 @@ export function LearnHomePage() {
   const [drawerWidth, setDrawerWidth] = useState<number>(loadSavedDrawerWidth);
   const [isResizing, setIsResizing] = useState(false);
   const [drawerExpanded, setDrawerExpanded] = useState(false);
+  const [focusChapterPathId, setFocusChapterPathId] = useState<string | null>(null);
+  const [focusTrigger, setFocusTrigger] = useState(0);
 
   const clampDrawerWidth = useCallback((nextWidth: number) => {
     const containerWidth = mainRef.current?.clientWidth ?? 0;
@@ -195,10 +216,24 @@ export function LearnHomePage() {
     [clampDrawerWidth],
   );
 
+  const prevAuthUserIdRef = useRef<string | null | undefined>(undefined);
+
   useEffect(() => {
-    void loadPaths();
-    void loadOverview();
-  }, [loadPaths, loadOverview]);
+    const prev = prevAuthUserIdRef.current;
+    prevAuthUserIdRef.current = authUserId;
+    if (prev === undefined) {
+      if (authUserId) {
+        void reloadForAuthChange();
+      } else {
+        void loadPaths();
+        void loadOverview();
+      }
+      return;
+    }
+    if (prev !== authUserId) {
+      void reloadForAuthChange();
+    }
+  }, [authUserId, loadOverview, loadPaths, reloadForAuthChange]);
 
   const graphNodes = graph?.nodes ?? null;
   const stages = useMemo(() => {
@@ -260,13 +295,36 @@ export function LearnHomePage() {
   const handleJumpToNode = useCallback(
     async (pathId: string, nodeId: string) => {
       setOverviewOpen(false);
-      if (pathId !== activePathId) {
-        await selectPath(pathId);
-      }
-      await selectNode(nodeId);
+      setFocusChapterPathId(pathId);
+      setFocusTrigger((n) => n + 1);
+      await selectWorldNode(pathId, nodeId);
     },
-    [activePathId, selectPath, selectNode, setOverviewOpen],
+    [selectWorldNode, setOverviewOpen],
   );
+
+  const handleSelectChapterFromHeader = useCallback(
+    (pathId: string) => {
+      if (viewMode === 'world_map') {
+        setFocusChapterPathId(pathId);
+        setFocusTrigger((n) => n + 1);
+        return;
+      }
+      void selectPath(pathId);
+    },
+    [selectPath, viewMode],
+  );
+
+  const handleSelectQuestFromWorld = useCallback(
+    (pathId: string, nodeId: string) => {
+      void selectWorldNode(pathId, nodeId);
+    },
+    [selectWorldNode],
+  );
+
+  const handleFocusChapterFromWorld = useCallback((pathId: string) => {
+    setFocusChapterPathId(pathId);
+    setFocusTrigger((n) => n + 1);
+  }, []);
 
   const activePathTitle =
     graph?.path.title ??
@@ -297,9 +355,11 @@ export function LearnHomePage() {
               <GraduationCap className="h-4 w-4" />
             </span>
             <span className="whitespace-nowrap text-[13.5px] font-bold tracking-tight text-slate-900 xl:text-[14px]">
-              AI 学习路径
+              学习中心
             </span>
           </div>
+
+          <LearnCenterSwitcher active="paths" />
         </div>
 
         {/* 中间：多路径切换 Segmented Tabs */}
@@ -314,7 +374,10 @@ export function LearnHomePage() {
             </span>
           ) : (
             paths.map((path) => {
-              const isActive = path.id === activePathId;
+              const isActive =
+                viewMode === 'world_map'
+                  ? (focusChapterPathId ?? activePathId) === path.id
+                  : path.id === activePathId;
               const percent = calcPercent(
                 path.completion_rate,
                 path.completed_count,
@@ -325,8 +388,12 @@ export function LearnHomePage() {
                 <button
                   key={path.id}
                   type="button"
-                  title={`${path.title}（已完成 ${percent}%）`}
-                  onClick={() => void selectPath(path.id)}
+                  title={
+                    viewMode === 'world_map'
+                      ? `飞跃到 ${path.title}（已完成 ${percent}%）`
+                      : `${path.title}（已完成 ${percent}%）`
+                  }
+                  onClick={() => handleSelectChapterFromHeader(path.id)}
                   className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[11.5px] transition 2xl:gap-1.5 2xl:px-2.5 2xl:text-[12px] ${
                     isActive
                       ? 'bg-white font-semibold text-slate-900 shadow-2xs'
@@ -348,32 +415,95 @@ export function LearnHomePage() {
           )}
         </nav>
 
-        {/* 右侧：阶段过滤 + 学习总览按钮 */}
+        {/* 右侧：双视图切换 + 阶段过滤 + 学习总览按钮 */}
         <div className="order-2 flex shrink-0 items-center gap-1.5 lg:order-3 xl:gap-2">
-          {/* 阶段过滤下拉 */}
-          <div className="relative inline-flex items-center">
-            <Filter
-              className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400"
-              aria-hidden="true"
-            />
-            <label htmlFor="learn-stage-filter" className="sr-only">
-              按阶段筛选节点
-            </label>
-            <select
-              id="learn-stage-filter"
-              value={stageFilter}
-              onChange={(e) => setStageFilter(e.target.value)}
-              disabled={stages.length === 0}
-              className="h-8 max-w-[122px] cursor-pointer truncate rounded-full border border-slate-200/90 bg-white pr-2.5 pl-7.5 text-[11.5px] font-medium text-slate-700 outline-none transition hover:border-slate-300 focus:border-[#0071e3] disabled:opacity-50 xl:max-w-[146px] xl:pr-3 xl:pl-8 xl:text-[12px]"
+          {/* 像素闯关地图 / 经典拓扑图切换 */}
+          <div
+            role="group"
+            aria-label="学习视图切换"
+            className="inline-flex h-8 items-center rounded-full border border-slate-200/90 bg-slate-100/90 p-0.5"
+          >
+            <button
+              type="button"
+              onClick={() => setViewMode('world_map')}
+              aria-pressed={viewMode === 'world_map'}
+              title="查看一镜到底像素闯关故事地图"
+              className={`inline-flex h-7 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2 text-[11.5px] transition xl:px-2.5 ${
+                viewMode === 'world_map'
+                  ? 'bg-white font-semibold text-slate-900 shadow-2xs'
+                  : 'font-medium text-slate-600 hover:text-slate-900'
+              }`}
             >
-              <option value="all">全部阶段 ({graph?.nodes.length ?? 0})</option>
-              {stages.map((st) => (
-                <option key={st.name} value={st.name}>
-                  Stage {st.order} · {st.name}
-                </option>
-              ))}
-            </select>
+              <MapIcon className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+              <span>闯关地图</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('classic_dag')}
+              aria-pressed={viewMode === 'classic_dag'}
+              title="切换至单路径经典拓扑图"
+              className={`inline-flex h-7 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2 text-[11.5px] transition xl:px-2.5 ${
+                viewMode === 'classic_dag'
+                  ? 'bg-white font-semibold text-slate-900 shadow-2xs'
+                  : 'font-medium text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <GitBranch className="h-3.5 w-3.5 text-[#0071e3]" aria-hidden="true" />
+              <span>拓扑图</span>
+            </button>
           </div>
+
+          {/* 阶段过滤下拉（仅经典拓扑视图显示） */}
+          {viewMode === 'classic_dag' && (
+            <div className="relative inline-flex items-center">
+              <Filter
+                className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400"
+                aria-hidden="true"
+              />
+              <label htmlFor="learn-stage-filter" className="sr-only">
+                按阶段筛选节点
+              </label>
+              <select
+                id="learn-stage-filter"
+                value={stageFilter}
+                onChange={(e) => setStageFilter(e.target.value)}
+                disabled={stages.length === 0}
+                className="h-8 max-w-[122px] cursor-pointer truncate rounded-full border border-slate-200/90 bg-white pr-2.5 pl-7.5 text-[11.5px] font-medium text-slate-700 outline-none transition hover:border-slate-300 focus:border-[#0071e3] disabled:opacity-50 xl:max-w-[146px] xl:pr-3 xl:pl-8 xl:text-[12px]"
+              >
+                <option value="all">全部阶段 ({graph?.nodes.length ?? 0})</option>
+                {stages.map((st) => (
+                  <option key={st.name} value={st.name}>
+                    Stage {st.order} · {st.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* 本地存储状态轻提示 / 登录后同步提示 */}
+          {syncingLocalProgress ? (
+            <span
+              role="status"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50/90 px-2.5 text-[11.5px] font-medium text-emerald-700"
+            >
+              <CloudUpload className="h-3.5 w-3.5 animate-pulse" aria-hidden="true" />
+              <span className="hidden xl:inline">正在同步学习进度…</span>
+              <span className="xl:hidden">同步中…</span>
+            </span>
+          ) : !authUserId ? (
+            <button
+              type="button"
+              onClick={() =>
+                openLogin('登录后自动将当前浏览器的闯关进度与笔记同步至云端，并解锁 AI 导师')
+              }
+              title="未登录时进度与笔记自动保存在本浏览器；点击登录可同步至云端账号并解锁 AI 导师"
+              className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-amber-200/90 bg-amber-50/85 px-2.5 text-[11.5px] font-medium text-amber-800 transition hover:border-amber-300 hover:bg-amber-100/80 xl:px-3"
+            >
+              <HardDrive className="h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden="true" />
+              <span className="hidden xl:inline">本地保存 · 登录云同步</span>
+              <span className="xl:hidden">本地存 · 登录</span>
+            </button>
+          ) : null}
 
           {/* 学习总览按钮 */}
           <button
@@ -424,7 +554,19 @@ export function LearnHomePage() {
               </div>
             )}
 
-            {loadingGraph && !graph ? (
+            {viewMode === 'world_map' ? (
+              <PixelStoryWorldMap
+                paths={paths}
+                worldGraphs={worldGraphs}
+                activePathId={activePathId}
+                selectedNodeId={selectedNodeId}
+                focusChapterPathId={focusChapterPathId}
+                focusTrigger={focusTrigger}
+                loading={loadingPaths || (loadingWorldGraphs && Object.keys(worldGraphs).length === 0)}
+                onSelectQuestNode={handleSelectQuestFromWorld}
+                onSelectChapter={handleFocusChapterFromWorld}
+              />
+            ) : loadingGraph && !graph ? (
               <div className="flex h-full flex-col items-center justify-center gap-2.5 text-slate-400">
                 <Loader2 className="h-6 w-6 animate-spin text-[#0071e3]" />
                 <span className="text-[13px]">正在构建学习路径图谱…</span>

@@ -1,6 +1,7 @@
-"""Built-in AI engineering curriculum paths aggregator (Phase 1 + Phase 2).
+"""Built-in AI engineering curriculum paths aggregator (Prologue + Phase 1 + Phase 2).
 
-Exports the six curated, visual-first learning tracks:
+Exports the seven curated, visual-first learning tracks:
+0. ``ai-maker-prologue`` (6 nodes): 写代码之前与全栈初体验
 1. ``ai-work-mastery`` (9 nodes): AI 提效与方法论
 2. ``react-ai-app`` (7 nodes): React AI 产品开发
 3. ``python-ai-system`` (7 nodes): Python AI 系统搭建
@@ -23,6 +24,7 @@ from app.services.learn_curriculum_evals import PATH_AGENT_MEMORY_EVALS
 from app.services.learn_curriculum_frontend import PATH_REACT_AI_APP
 from app.services.learn_curriculum_multimodal import PATH_MULTIMODAL_AI_APP
 from app.services.learn_curriculum_ops import PATH_AI_SECURITY_SCALE
+from app.services.learn_curriculum_prologue import PATH_AI_MAKER_PROLOGUE
 
 __all__ = [
     "list_curriculum_paths",
@@ -31,6 +33,7 @@ __all__ = [
 ]
 
 _CURRICULUM_PATHS: tuple[dict[str, Any], ...] = (
+    PATH_AI_MAKER_PROLOGUE,
     PATH_AI_WORK_MASTERY,
     PATH_REACT_AI_APP,
     PATH_PYTHON_AI_SYSTEM,

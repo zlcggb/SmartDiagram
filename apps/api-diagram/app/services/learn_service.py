@@ -46,6 +46,15 @@ _TUTOR_MESSAGE_LIST_LIMIT = 100
 _RECENT_ATTEMPTS_LIMIT = 10
 _RECOMMENDED_PATH_NODE_LIMIT = 3
 _RECOMMENDED_SUMMARY_LIMIT = 5
+_SYNC_MAX_ITEMS = 100
+_SYNC_MAX_ATTEMPTS_COUNT = 1000
+_LOCAL_BUILTIN_ATTEMPT_RE = re.compile(r"^local-builtin:(\d+)$")
+_SYNC_STATUS_PRIORITY = {
+    "not_started": 0,
+    "skipped": 1,
+    "in_progress": 2,
+    "completed": 3,
+}
 
 TUTOR_SAFE_ERROR_MESSAGE = "AI 导师暂时不可用，请检查模型配置或稍后重试。"
 _ORIGINAL_CREATE_LLM = create_llm
@@ -61,6 +70,19 @@ class LearnValidationError(ValueError):
 
 class LearnConflictError(ValueError):
     """Raised when an operation conflicts with current state (e.g. duplicate quiz submit)."""
+
+
+def _is_authenticated_context(context: dict[str, Any]) -> bool:
+    """Return True only for authenticated formal users (or direct legacy user-scoped unit calls)."""
+    flag = context.get("is_authenticated_user")
+    if flag is False:
+        return False
+    if flag is True:
+        return True
+    return bool(
+        str(context.get("tenant_id") or "").strip()
+        and str(context.get("owner_id") or "").strip()
+    )
 
 
 def _scope_ids(context: dict[str, Any]) -> tuple[str, str, str | None]:
@@ -439,8 +461,11 @@ def _path_progress_subset(
 
 async def list_paths(session: AsyncSession, context: dict[str, Any]) -> dict[str, Any]:
     """List all learning paths annotated with the caller's progress."""
-    tenant_id, owner_id, _ = _scope_ids(context)
-    progress_map = await _load_progress_map(session, tenant_id, owner_id)
+    if _is_authenticated_context(context):
+        tenant_id, owner_id, _ = _scope_ids(context)
+        progress_map = await _load_progress_map(session, tenant_id, owner_id)
+    else:
+        progress_map = {}
     paths = [_as_dict(item) for item in list_curriculum_paths()]
     summaries = [
         _serialize_path_summary(path, _path_progress_subset(progress_map, str(path.get("id") or "")))
@@ -455,9 +480,12 @@ async def get_path_detail(
     path_id: str,
 ) -> dict[str, Any]:
     """Return path summary, DAG nodes/edges, and up to 3 recommended next nodes."""
-    tenant_id, owner_id, _ = _scope_ids(context)
     path = _require_path(path_id)
-    progress_map = await _load_progress_map(session, tenant_id, owner_id, path_id=path_id)
+    if _is_authenticated_context(context):
+        tenant_id, owner_id, _ = _scope_ids(context)
+        progress_map = await _load_progress_map(session, tenant_id, owner_id, path_id=path_id)
+    else:
+        progress_map = {}
     progress_by_node = _path_progress_subset(progress_map, path_id)
 
     ordered_nodes = _ordered_nodes(path)
@@ -495,54 +523,59 @@ async def get_node_detail(
     node_id: str,
 ) -> dict[str, Any]:
     """Return full learning node content (without quiz answers), progress, chat history, and attempts."""
-    tenant_id, owner_id, _ = _scope_ids(context)
     _, node = _require_node(path_id, node_id)
 
-    progress = (
-        await session.execute(
-            select(LearnNodeProgress).where(
-                LearnNodeProgress.tenant_id == tenant_id,
-                LearnNodeProgress.owner_id == owner_id,
-                LearnNodeProgress.path_id == path_id,
-                LearnNodeProgress.node_id == node_id,
-            )
-        )
-    ).scalars().first()
-
-    tutor_rows = list(
-        reversed(
-            (
-                await session.execute(
-                    select(LearnTutorMessage)
-                    .where(
-                        LearnTutorMessage.tenant_id == tenant_id,
-                        LearnTutorMessage.owner_id == owner_id,
-                        LearnTutorMessage.path_id == path_id,
-                        LearnTutorMessage.node_id == node_id,
-                    )
-                    .order_by(desc(LearnTutorMessage.created_at))
-                    .limit(_TUTOR_MESSAGE_LIST_LIMIT)
+    if _is_authenticated_context(context):
+        tenant_id, owner_id, _ = _scope_ids(context)
+        progress = (
+            await session.execute(
+                select(LearnNodeProgress).where(
+                    LearnNodeProgress.tenant_id == tenant_id,
+                    LearnNodeProgress.owner_id == owner_id,
+                    LearnNodeProgress.path_id == path_id,
+                    LearnNodeProgress.node_id == node_id,
                 )
             )
-            .scalars()
-            .all()
-        )
-    )
+        ).scalars().first()
 
-    attempt_rows = (
-        await session.execute(
-            select(LearnQuizAttempt)
-            .where(
-                LearnQuizAttempt.tenant_id == tenant_id,
-                LearnQuizAttempt.owner_id == owner_id,
-                LearnQuizAttempt.path_id == path_id,
-                LearnQuizAttempt.node_id == node_id,
-                LearnQuizAttempt.status == "submitted",
+        tutor_rows = list(
+            reversed(
+                (
+                    await session.execute(
+                        select(LearnTutorMessage)
+                        .where(
+                            LearnTutorMessage.tenant_id == tenant_id,
+                            LearnTutorMessage.owner_id == owner_id,
+                            LearnTutorMessage.path_id == path_id,
+                            LearnTutorMessage.node_id == node_id,
+                        )
+                        .order_by(desc(LearnTutorMessage.created_at))
+                        .limit(_TUTOR_MESSAGE_LIST_LIMIT)
+                    )
+                )
+                .scalars()
+                .all()
             )
-            .order_by(desc(LearnQuizAttempt.created_at))
-            .limit(_RECENT_ATTEMPTS_LIMIT)
         )
-    ).scalars().all()
+
+        attempt_rows = (
+            await session.execute(
+                select(LearnQuizAttempt)
+                .where(
+                    LearnQuizAttempt.tenant_id == tenant_id,
+                    LearnQuizAttempt.owner_id == owner_id,
+                    LearnQuizAttempt.path_id == path_id,
+                    LearnQuizAttempt.node_id == node_id,
+                    LearnQuizAttempt.status == "submitted",
+                )
+                .order_by(desc(LearnQuizAttempt.created_at))
+                .limit(_RECENT_ATTEMPTS_LIMIT)
+            )
+        ).scalars().all()
+    else:
+        progress = None
+        tutor_rows = []
+        attempt_rows = []
 
     serialized_progress = _serialize_progress(progress, path_id=path_id, node_id=node_id)
     node_detail = _serialize_node_detail(path_id, node)
@@ -626,18 +659,22 @@ async def update_node_progress(
 
 async def get_progress_summary(session: AsyncSession, context: dict[str, Any]) -> dict[str, Any]:
     """Aggregate global learning progress, quiz averages, and next recommended nodes."""
-    tenant_id, owner_id, _ = _scope_ids(context)
-    progress_map = await _load_progress_map(session, tenant_id, owner_id)
+    if _is_authenticated_context(context):
+        tenant_id, owner_id, _ = _scope_ids(context)
+        progress_map = await _load_progress_map(session, tenant_id, owner_id)
 
-    submitted_scores = (
-        await session.execute(
-            select(LearnQuizAttempt.score).where(
-                LearnQuizAttempt.tenant_id == tenant_id,
-                LearnQuizAttempt.owner_id == owner_id,
-                LearnQuizAttempt.status == "submitted",
+        submitted_scores = (
+            await session.execute(
+                select(LearnQuizAttempt.score).where(
+                    LearnQuizAttempt.tenant_id == tenant_id,
+                    LearnQuizAttempt.owner_id == owner_id,
+                    LearnQuizAttempt.status == "submitted",
+                )
             )
-        )
-    ).scalars().all()
+        ).scalars().all()
+    else:
+        progress_map = {}
+        submitted_scores = []
     average_quiz_score = (
         round(sum(int(score) for score in submitted_scores) / len(submitted_scores), 1)
         if submitted_scores
@@ -691,6 +728,161 @@ async def get_progress_summary(session: AsyncSession, context: dict[str, Any]) -
         "paths": path_summaries,
         "next_recommended": next_recommended,
     }
+
+
+def _validate_sync_items(raw_items: Any) -> list[dict[str, Any]]:
+    if not isinstance(raw_items, list) or len(raw_items) > _SYNC_MAX_ITEMS:
+        raise LearnValidationError("invalid_sync_items")
+
+    validated: list[dict[str, Any]] = []
+    for item in raw_items:
+        if not isinstance(item, dict):
+            raise LearnValidationError("invalid_sync_item")
+        raw_path_id = item.get("path_id")
+        raw_node_id = item.get("node_id")
+        if not isinstance(raw_path_id, str) or not isinstance(raw_node_id, str):
+            raise LearnValidationError("invalid_sync_item")
+        path_id = raw_path_id.strip()
+        node_id = raw_node_id.strip()
+        if not path_id or not node_id:
+            continue
+        try:
+            node = get_curriculum_node(path_id, node_id)
+        except (KeyError, LookupError, ValueError):
+            node = None
+        if node is None:
+            continue
+
+        status = (
+            _validate_status(item["status"])
+            if "status" in item and item["status"] is not None
+            else "not_started"
+        )
+        raw_score = item.get("best_quiz_score")
+        if raw_score is not None:
+            if isinstance(raw_score, bool) or not isinstance(raw_score, int) or not (0 <= raw_score <= 100):
+                raise LearnValidationError("invalid_best_quiz_score")
+
+        if "quiz_attempts_count" in item and item["quiz_attempts_count"] is not None:
+            raw_attempts = item["quiz_attempts_count"]
+            if (
+                isinstance(raw_attempts, bool)
+                or not isinstance(raw_attempts, int)
+                or not (0 <= raw_attempts <= _SYNC_MAX_ATTEMPTS_COUNT)
+            ):
+                raise LearnValidationError("invalid_quiz_attempts_count")
+            quiz_attempts_count = raw_attempts
+        else:
+            quiz_attempts_count = 0
+
+        notes = _validate_notes(item["notes"]) if "notes" in item and item["notes"] is not None else ""
+        submission_url = (
+            _validate_submission_url(item["submission_url"])
+            if "submission_url" in item and item["submission_url"] is not None
+            else ""
+        )
+
+        validated.append(
+            {
+                "path_id": path_id,
+                "node_id": node_id,
+                "status": status,
+                "best_quiz_score": raw_score,
+                "quiz_attempts_count": quiz_attempts_count,
+                "notes": notes,
+                "submission_url": submission_url,
+            }
+        )
+    return validated
+
+
+def _merge_node_progress(
+    progress: LearnNodeProgress,
+    entry: dict[str, Any],
+    now: Any,
+) -> None:
+    local_status = entry["status"]
+    if _SYNC_STATUS_PRIORITY[local_status] > _SYNC_STATUS_PRIORITY.get(progress.status, 0):
+        progress.status = local_status
+    if progress.status == "completed":
+        progress.completed_at = progress.completed_at or now
+
+    local_score = entry["best_quiz_score"]
+    if local_score is not None:
+        progress.best_quiz_score = (
+            local_score
+            if progress.best_quiz_score is None
+            else max(int(progress.best_quiz_score), local_score)
+        )
+
+    progress.quiz_attempts_count = max(
+        int(progress.quiz_attempts_count or 0),
+        entry["quiz_attempts_count"],
+    )
+
+    local_notes = entry["notes"]
+    local_notes_stripped = local_notes.strip()
+    if local_notes_stripped:
+        cloud_notes = progress.notes or ""
+        if not cloud_notes.strip():
+            progress.notes = local_notes
+        elif local_notes_stripped not in cloud_notes:
+            progress.notes = (
+                cloud_notes.rstrip() + "\n\n---\n" + local_notes_stripped
+            )[:MAX_NOTES_LENGTH]
+
+    local_url = entry["submission_url"]
+    if not (progress.submission_url or "").strip() and local_url:
+        progress.submission_url = local_url
+
+    progress.updated_at = now
+
+
+async def sync_local_progress(
+    session: AsyncSession,
+    context: dict[str, Any],
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Merge locally cached learning progress into the authenticated user's cloud progress without downgrades."""
+    if not _is_authenticated_context(context):
+        raise PermissionError("authentication_required")
+    tenant_id, owner_id, user_id = _scope_ids(context)
+    validated_items = _validate_sync_items(payload.get("items"))
+    if not validated_items:
+        return {"synced_count": 0}
+
+    await ensure_principals(session, context, None)
+    existing_by_key = await _load_progress_map(session, tenant_id, owner_id)
+    now = utc_now()
+    synced_count = 0
+
+    for entry in validated_items:
+        key = (entry["path_id"], entry["node_id"])
+        progress = existing_by_key.get(key)
+        if progress is None:
+            progress = LearnNodeProgress(
+                tenant_id=tenant_id,
+                owner_id=owner_id,
+                user_id=user_id,
+                path_id=entry["path_id"],
+                node_id=entry["node_id"],
+                status=entry["status"],
+                notes=entry["notes"] if entry["notes"].strip() else "",
+                submission_url=entry["submission_url"],
+                best_quiz_score=entry["best_quiz_score"],
+                quiz_attempts_count=entry["quiz_attempts_count"],
+                completed_at=now if entry["status"] == "completed" else None,
+                created_at=now,
+                updated_at=now,
+            )
+            session.add(progress)
+            existing_by_key[key] = progress
+        else:
+            _merge_node_progress(progress, entry, now)
+        synced_count += 1
+
+    await session.commit()
+    return {"synced_count": synced_count}
 
 
 def _llm_is_available() -> bool:
@@ -1060,6 +1252,56 @@ async def _generate_ai_quiz_questions(node: dict[str, Any], count: int) -> list[
         return None
 
 
+def _serialize_quiz_questions_public(questions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        {
+            "index": idx,
+            "question": q["question"],
+            "options": list(q["options"]),
+        }
+        for idx, q in enumerate(questions)
+    ]
+
+
+def _grade_quiz_answers(
+    questions: list[dict[str, Any]],
+    answers: Any,
+) -> tuple[list[int], int, int, int, bool, list[dict[str, Any]]]:
+    if not isinstance(answers, list):
+        raise LearnValidationError("answers_required")
+    if len(answers) != len(questions):
+        raise LearnValidationError("quiz_answers_length_mismatch")
+
+    normalized_answers: list[int] = []
+    for ans in answers:
+        if isinstance(ans, bool) or not isinstance(ans, int) or not (0 <= ans < 4):
+            raise LearnValidationError("quiz_answer_index_invalid")
+        normalized_answers.append(ans)
+
+    correct_count = 0
+    results: list[dict[str, Any]] = []
+    for idx, question in enumerate(questions):
+        selected_index = normalized_answers[idx]
+        correct_index = int(question["correct_index"])
+        is_correct = selected_index == correct_index
+        if is_correct:
+            correct_count += 1
+        results.append(
+            {
+                "index": idx,
+                "selected_index": selected_index,
+                "correct_index": correct_index,
+                "is_correct": is_correct,
+                "explanation": str(question.get("explanation") or ""),
+            }
+        )
+
+    total_count = len(questions)
+    score = round(correct_count * 100 / total_count) if total_count else 0
+    passed = score >= QUIZ_PASS_SCORE
+    return normalized_answers, correct_count, total_count, score, passed, results
+
+
 async def generate_quiz(
     session: AsyncSession,
     context: dict[str, Any],
@@ -1067,8 +1309,7 @@ async def generate_quiz(
     node_id: str,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
-    """Generate a pending quiz attempt (AI with automatic builtin fallback), hiding answers."""
-    tenant_id, owner_id, user_id = _scope_ids(context)
+    """Generate a pending quiz attempt (stateless builtin for anonymous, AI with fallback for users)."""
     _, node = _require_node(path_id, node_id)
 
     count = _validate_quiz_count(payload.get("count"))
@@ -1076,6 +1317,15 @@ async def generate_quiz(
     if not isinstance(prefer_ai, bool):
         raise LearnValidationError("invalid_prefer_ai")
 
+    if not _is_authenticated_context(context):
+        questions = _builtin_quiz_questions(node, count)
+        return {
+            "attempt_id": f"local-builtin:{len(questions)}",
+            "source": "builtin",
+            "questions": _serialize_quiz_questions_public(questions),
+        }
+
+    tenant_id, owner_id, user_id = _scope_ids(context)
     questions: list[dict[str, Any]] | None = None
     source = "builtin"
     if prefer_ai:
@@ -1110,14 +1360,7 @@ async def generate_quiz(
     return {
         "attempt_id": attempt.id,
         "source": attempt.source,
-        "questions": [
-            {
-                "index": idx,
-                "question": q["question"],
-                "options": list(q["options"]),
-            }
-            for idx, q in enumerate(questions)
-        ],
+        "questions": _serialize_quiz_questions_public(questions),
     }
 
 
@@ -1128,11 +1371,44 @@ async def submit_quiz(
     node_id: str,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
-    """Grade a pending quiz attempt, prevent duplicate submission, and update node progress."""
+    """Grade a quiz attempt (stateless builtin for anonymous, DB-backed for authenticated users)."""
+    attempt_id = payload.get("attempt_id")
+    if not _is_authenticated_context(context):
+        if not isinstance(attempt_id, str) or not attempt_id.strip().startswith("local-builtin:"):
+            raise PermissionError("authentication_required")
+        normalized_attempt_id = attempt_id.strip()
+        match = _LOCAL_BUILTIN_ATTEMPT_RE.fullmatch(normalized_attempt_id)
+        if match is None:
+            raise LearnValidationError("invalid_attempt_id")
+        count = int(match.group(1))
+        if not (QUIZ_MIN_COUNT <= count <= QUIZ_MAX_COUNT):
+            raise LearnValidationError("invalid_quiz_count")
+        _, node = _require_node(path_id, node_id)
+        questions = _builtin_quiz_questions(node, count)
+        _, correct_count, total_count, score, passed, results = _grade_quiz_answers(
+            questions, payload.get("answers")
+        )
+        progress_snapshot = _serialize_progress(None, path_id=path_id, node_id=node_id)
+        progress_snapshot.update(
+            {
+                "status": "in_progress",
+                "best_quiz_score": score,
+                "quiz_attempts_count": 1,
+            }
+        )
+        return {
+            "attempt_id": normalized_attempt_id,
+            "score": score,
+            "passed": passed,
+            "correct_count": correct_count,
+            "total_count": total_count,
+            "results": results,
+            "progress": progress_snapshot,
+        }
+
     tenant_id, owner_id, user_id = _scope_ids(context)
     _require_node(path_id, node_id)
 
-    attempt_id = payload.get("attempt_id")
     if not isinstance(attempt_id, str) or not attempt_id.strip():
         raise LearnValidationError("attempt_id_required")
     attempt_id = attempt_id.strip()
@@ -1158,36 +1434,9 @@ async def submit_quiz(
         raise LearnConflictError("quiz_attempt_already_submitted")
 
     questions = list(attempt.questions_json or [])
-    if len(answers) != len(questions):
-        raise LearnValidationError("quiz_answers_length_mismatch")
-
-    normalized_answers: list[int] = []
-    for ans in answers:
-        if isinstance(ans, bool) or not isinstance(ans, int) or not (0 <= ans < 4):
-            raise LearnValidationError("quiz_answer_index_invalid")
-        normalized_answers.append(ans)
-
-    correct_count = 0
-    results: list[dict[str, Any]] = []
-    for idx, question in enumerate(questions):
-        selected_index = normalized_answers[idx]
-        correct_index = int(question["correct_index"])
-        is_correct = selected_index == correct_index
-        if is_correct:
-            correct_count += 1
-        results.append(
-            {
-                "index": idx,
-                "selected_index": selected_index,
-                "correct_index": correct_index,
-                "is_correct": is_correct,
-                "explanation": str(question.get("explanation") or ""),
-            }
-        )
-
-    total_count = len(questions)
-    score = round(correct_count * 100 / total_count) if total_count else 0
-    passed = score >= QUIZ_PASS_SCORE
+    normalized_answers, correct_count, total_count, score, passed, results = _grade_quiz_answers(
+        questions, answers
+    )
     now = utc_now()
 
     attempt.status = "submitted"

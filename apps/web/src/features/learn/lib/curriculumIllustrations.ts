@@ -10,6 +10,7 @@ import type { LessonStorySpec, RichScene, SceneAlert } from './illustrationSpecT
 import { ILLUSTRATIONS_EVALS } from './illustrationsEvals.ts';
 import { ILLUSTRATIONS_MULTIMODAL } from './illustrationsMultimodal.ts';
 import { ILLUSTRATIONS_OPS } from './illustrationsOps.ts';
+import { ILLUSTRATIONS_PROLOGUE } from './illustrationsPrologue.ts';
 
 export type { LessonStorySpec, RichScene, SceneAlert };
 
@@ -1485,6 +1486,7 @@ const LESSON_ILLUSTRATIONS: Record<string, LessonStorySpec> = {
       speech: '黑匣全链路可见、双表防爆账、环境硬隔离、退出别忘冲日志！',
     },
   },
+  ...ILLUSTRATIONS_PROLOGUE,
   ...ILLUSTRATIONS_MULTIMODAL,
   ...ILLUSTRATIONS_EVALS,
   ...ILLUSTRATIONS_OPS,

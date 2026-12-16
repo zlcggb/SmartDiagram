@@ -9,7 +9,7 @@
 
 | 维度 | 事实 |
 |------|------|
-| **产品** | 统一桌面式 SPA：`/` 首页 · `/diagram` 智能图表 · `/recruit` AI 招聘筛选（AI 找人才 / ATS） · `/ppt` AI 演示文稿 · `/video` 视频学习助手 · `/learn` AI 学习路径 |
+| **产品** | 统一桌面式 SPA：`/` 首页 · `/diagram` 智能图表 · `/recruit` AI 招聘筛选（AI 找人才 / ATS） · `/ppt` AI 演示文稿 · `/video` 视频学习助手 · `/learn` 学习中心（AI 学习路径 / 项目日报与分享） |
 | **形态** | npm/pnpm monorepo，**一个前端 + 三个后端域 + 网关聚合** |
 | **本地** | `npm run dev` → Vite `:5173`，API 由 Vite proxy 分流 |
 | **生产** | `gateway :9237` 唯一入口，nginx 分流 SPA / 图表 API / PPT API / Video API / draw.io |
@@ -44,7 +44,7 @@ SmartDiagram/
 │   │       │   ├── ppt/          # PPT：五步工作流、workbenchStore、api.ts
 │   │       │   ├── video/        # 视频学习：工作台、导图、双语字幕、测验、历史与后台
 │   │       │   ├── video-coach-lab/ # AI 视觉分析教练 (/video/coach)：MediaPipe 三合一感知 + 2×2 拼图 VLM 流式诊断
-│   │       │   └── learn/        # AI 学习路径 (/learn)：交互式 React Flow 路线图、双语代码卡、流式 AI 导师、随堂测验与进度持久化
+│   │       │   └── learn/        # 学习中心 (/learn)：AI 学习路径交互图谱、AI 开源日报 (/learn/daily/:issueDate) 与团队项目分享 (/learn/shares)
 │   │       └── shared/           # AppShell、auth、settings、macOS 桌面 UI
 │   │
 │   ├── api-diagram/              # 图表 FastAPI + LangGraph（:8000）
@@ -174,7 +174,7 @@ graph TB
 | `/recruit/*` | `RecruitModule` | 招聘工作台（AI 找人才初筛 / 岗位 / 候选人 / 面试 / 统计） |
 | `/ppt/*` | `PptModule` | PPT 五步工作流 |
 | `/video/*` | `VideoModule` | 视频学习工作台（上传/链接解析、研报、导图、双语字幕、问答、测验、历史与后台） |
-| `/learn/*` | `LearnModule` | AI 学习路径工作台（交互式 DAG 路线图、内置 6 条路径共 45 节图解实战课、Mermaid 流程图、流式 AI 导师、随堂测验与进度持久化） |
+| `/learn/*` | `LearnModule` | 学习中心工作台（《AI 创客大陆》像素风一镜到底闯关故事地图 + 经典 DAG 拓扑双视图 + 7 条路径 51 节实战课（含第 0 章设计思维与全栈工具链新手村）+ AI 开源项目日报固定归档与多画幅分享图 + 团队项目分享墙与同款 AntV Infographic 模板入图） |
 
 所有路由包在 `AppShell` 内（macOS 风格菜单栏、Spotlight、设置），由 `shared/ui/shell/KeepAliveOutlet.tsx`（`KeepAliveWorkspace`）结合 `shared/store/desktopStore.ts` 按需挂载并保活各业务模块（冻结后台模块 `LocationContext`、持久化各模块最后停留的子路由到 `sessionStorage`、切入后台自动暂停音视频、切回前台触发尺寸校准）。
 
@@ -250,13 +250,19 @@ Studio 设计稿按页懒加载最近 5 个 `SlideDesignVersion`；版本导航�
 | 学习知识网络（Wiki 图谱） | `pages/VideoWikiPage.tsx`（`/video/wiki`，仅登录；知识图谱/词条目录双视图、实时编译进度与清单、管理员全量重编/全局整理、右侧词条详情+流式节点 AI 提问与引用跳秒）+ `components/WikiGraphCanvas.tsx`（reactflow 力导向簇布局）+ `components/WikiCatalogView.tsx` + `components/WikiJobPanel.tsx` + `components/WikiAskPanel.tsx` |
 | API 与本地历史 | `lib/api.ts`（base = `/video-api/api`）+ `lib/guestHistory.ts` |
 
-### 4.7 AI 学习路径（`features/learn/` + `apps/api-diagram` Phase 1 + Phase 2）
+### 4.7 学习中心（`features/learn/` + `apps/api-diagram`）
 
-- **插画讲解**：前 3 条路径的首课使用课程 API 提供的插画、标注与分幕脚本。其余 42 课由前端 `lib/curriculumIllustrations.ts`（聚合 `illustrationsMultimodal.ts`、`illustrationsEvals.ts`、`illustrationsOps.ts`）按节点 ID 读取专属脚本和 `apps/web/public/learn/illustrations/` 下的 `1400×781` 纯无字 WebP 插画，共用 `StoryIllustrationCard` 播放。
-- **案例分镜**：`CaseStoryDeck` 将课程 API 中的身边真实案例、避坑对比和成熟项目案例按幕播放。`lib/caseStories.ts` 用 `caseArtwork.json` + `lib/caseMotions/` 将全站 6 条路径 45 节课程的全部 274 个案例故事匹配到 `apps/web/public/learn/cases/<node-id>/` 中的 364 张无字水彩 WebP 分镜图与多幕运镜标注动画，同时在各幕显示原始讲解内容。
-
-- **前端（`apps/web/src/features/learn/`）**：`LearnModule.tsx` + `pages/LearnHomePage.tsx`（沉浸式工作台，顶部切换 6 条学习路径、阶段过滤与可拖拽调宽分割线）+ `components/LearningPathCanvas.tsx`（`reactflow` + `dagre` 交互式 DAG 路线图，四态掌握度与推荐下一站高亮）+ `components/NodeDetailDrawer.tsx`（`NodeContentTab` 整合 `StoryIllustrationCard` 科普插画剧场与黑话闪卡 + `KineticStoryTheater` 4 幕动态文字拓扑剧场 + `InteractiveVisualizerCard` 交互原理与流光闯关沙盒 + `MermaidDiagramCard` 活电路流程图 + `KineticMarkdownDeck` 分步动态荧光笔微课卡 + `VisualGuideCards` 真实案例与双栏正反对比 + 默认折叠 `CodeBlock`、`NodeTutorTab` 整合 `TutorMessageRenderer`〔Streamdown + Shiki + KaTeX + CJK + 收紧 `rehype-harden`〕+ `StickToBottom` 智能贴底 + 内联 Mermaid / `InlineEChartsCard` / `TutorLearnCard`〔避坑/闪卡/沙盒/互动自检题〕+ 存入笔记与 `/diagram` 联动、`NodeQuizTab` 随堂测验与 AI 出题/内置降级、`NodeNotesTab` 个人笔记与交付链接打卡）+ `components/ProgressOverviewModal.tsx`（全局进度与下一步推荐总览）+ `store/learnStore.ts` + `lib/api.ts` + `lib/markdown.ts` + `lib/tutorBlocks.ts` + `lib/openInDiagram.ts`。
-- **后端（`apps/api-diagram`，挂载于 `/api/learn/*`）**：`api/routes_learn.py` + `services/learn_curriculum.py`（聚合 `learn_curriculum_core.py` / `learn_curriculum_frontend.py` / `learn_curriculum_backend.py` / `learn_curriculum_multimodal.py` / `learn_curriculum_evals.py` / `learn_curriculum_ops.py`，内置 6 条路径共 45 个图解实战节点、135 道场景测验题：`ai-work-mastery` / `react-ai-app` / `python-ai-system` / `multimodal-ai-app` / `agent-memory-evals` / `ai-security-scale`）+ `services/learn_service.py`（按已校验的 `tenant_id` + `owner_id` 隔离进度、RAG 引用、SSE 流式导师及 AI/内置双源测验判分）+ `models/learn.py`（`learn_node_progress`、`learn_quiz_attempts`、`learn_tutor_messages` 三张表，幂等索引见 `sql/005_learn_tables.sql`）。
+- **子模块 1 · AI 学习路径（`/learn`）**：
+  - **插画讲解**：第 0 章序章（`pro-01`~`pro-06`）使用前端 `lib/illustrationsPrologue.ts` + `components/pixelScenes/` 纯矢量 16-bit 动态像素四象限沙盘；其余 6 条路径的首课使用课程 API 提供的插画、标注与分幕脚本、另 42 课由前端 `lib/curriculumIllustrations.ts`（聚合 `illustrationsMultimodal.ts`、`illustrationsEvals.ts`、`illustrationsOps.ts`）按节点 ID 读取专属脚本和 `apps/web/public/learn/illustrations/` 下的 `1400×781` 纯无字 WebP 插画，统一共用 `StoryIllustrationCard` 播放。
+  - **案例分镜**：`CaseStoryDeck` 将课程 API 中的身边真实案例、避坑对比和成熟项目案例按幕播放。`lib/caseStories.ts` 用 `caseArtwork.json` + `lib/caseMotions/` 将全站 7 条路径 51 节课程的案例故事与多幕运镜标注绑定到静态分镜图（核心 6 章 45 课，364 张 WebP）或 `components/pixelScenes/` 动态像素知识动画（第 0 章 6 课，共 54 幅像素场景、150 幕分镜），同时在各幕显示原始讲解内容。
+  - **前端（`apps/web/src/features/learn/`）**：`LearnModule.tsx` + `pages/LearnHomePage.tsx`（沉浸式双视图工作台：免登录直接开放完整课程与像素地图，进度/笔记/测验保存在浏览器 `localStorage`（`lib/localLearnProgress.ts`）且不触发 401 弹窗，登录后自动通过 `POST /api/learn/progress/sync` 不降级合并上云并解锁 AI 导师与动态出题；支持顶部 7 章快速传送定位、经典单路径 DAG 切换、阶段过滤与可拖拽调宽分割线，嵌入 `LearnCenterSwitcher` 切换学习路径与项目日报）+ `components/PixelStoryWorldMap.tsx` + `components/PixelSprites.tsx` + `lib/storyMapConfig.ts`（7 大生态像素岛屿、6 座跨章因果桥梁、51 个据点与 16-bit 像素精灵/RPG HUD）+ `components/LearningPathCanvas.tsx`（`reactflow` + `dagre` 交互式 DAG 路线图，四态掌握度与推荐下一站高亮）+ `components/NodeDetailDrawer.tsx`（`NodeContentTab` / `NodeTutorTab` / `NodeQuizTab` / `NodeNotesTab`）+ `components/RoughNotePrimitives.tsx` + `lib/roughEditorialParser.ts`（手绘读书笔记文案可视化与四级重点标注引擎）+ `components/ProgressOverviewModal.tsx` + `store/learnStore.ts` + `lib/api.ts` + `lib/markdown.ts` + `lib/tutorBlocks.ts` + `lib/openInDiagram.ts`。
+  - **后端（`apps/api-diagram`，挂载于 `/api/learn/*`）**：`api/routes_learn.py` + `services/learn_curriculum*.py`（含第 0 章 `learn_curriculum_prologue.py` 共 7 条路径 51 节课程）+ `services/learn_service.py`（公开读课与零 DB/LLM 开销的无状态内置测验；正式登录用户写入 PostgreSQL 并支持 `/api/learn/progress/sync` 不降级合并上云；游客/未登录写库及 AI 导师接口一律返回 401）+ `models/learn.py`（`learn_node_progress`、`learn_quiz_attempts`、`learn_tutor_messages` 三张表，幂等索引见 `sql/005_learn_tables.sql`）。
+- **子模块 2 · AI 开源日报与团队项目分享（`/learn/daily(/:issueDate)` · `/learn/shares` + 桌面 `ProjectRadarWidget`）**：
+  - **双源实时采集与深度实战档案**：`services/learn_radar_collector.py` 每日定时（`services/learn_radar_scheduler.py`）并支持页面 SSE 一键触发（`POST /api/learn/radar/issues/generate/stream`）实时抓取 GitHub Trending 日榜与 GitHub Search API，拉取真实 `README.md` 并由 LLM 分两步生成「它是什么 (`what_it_is`)」「有什么用 (`solves`/`try_scenario`)」「2 个结构化实战案例 (`use_cases`)」「AI 一键导入提示词 (`ai_import_prompt`)」「案例推演提示词 (`case_output_prompt`)」，代码层强制校验真实 `total_stars > 1,000` 与 `GitHub Trending 日榜 +N` / `未核实` 不混排口径。
+  - **AI 概念配图与 R2 持久化**：`services/learn_radar_image_service.py` 调用上游生图模型（`LEARN_RADAR_IMAGE_MODEL` 默认 `gpt-image-2.6-flare`）生成无文字概念配图，经 Pillow 转 WebP 存入 `object_storage`（Cloudflare R2 公网直链或本地受控 `/api/learn/radar/assets/{key}` 回退）；整期默认自动为 Top 3 生图，其余 7 条支持登录用户随时按需补图。
+  - **双轨分享图与同款模板**：`lib/shareCardRenderer.ts` 使用编辑出版风高对比纯矢量 SVG（3:4 竖图通栏双备选与全字号 ≥ 19px，无 `<foreignObject>` 与外链）+ 离屏 Canvas 3x 超清光栅化，支持生成 3:4 竖图 / 1:1 方图 / 16:9 预览图、手机长按保存视图及可离线双击打开的自包含 HTML+SVG 文件（`renderStandaloneShareHtml`）；`lib/infographicCompiler.ts` + `lib/openInDiagram.ts` 支持整期榜单与单项目实战案例编译为 AntV Infographic DSL 并直接移交 `/diagram` 编辑。
+  - **前端页面与组件**：`pages/LearnRadarPage.tsx` + `components/LearnCenterSwitcher.tsx` + `components/DailyIssueView.tsx` + `components/RadarProjectCard.tsx` + `components/GenerateDailyDialog.tsx` + `components/ShareCardStudio.tsx` + `components/ProjectSharesView.tsx` + `components/ShareComposerDialog.tsx` + `components/ImportIssueDialog.tsx` + `lib/radarApi.ts` + `lib/radarTypes.ts`；桌面首页左侧 `pages/home/ProjectRadarWidget.tsx` 聚合今日推荐与团队分享入口。
+  - **后端（`apps/api-diagram`，挂载于 `/api/learn/radar/*`）**：`api/routes_learn_radar.py` + `services/learn_radar_service.py` + `services/learn_radar_collector.py` + `services/learn_radar_image_service.py` + `services/learn_radar_scheduler.py` + `services/learn_radar_seed.py` + `models/learn_radar.py`（`learn_daily_issues`、`learn_project_shares`、`learn_project_share_likes`，幂等建表见 `sql/006_learn_radar_tables.sql`），支持免登录固定链接读取、实时抓取生成、单条补图、点赞防重与 JSON 导入规范化。
 
 ---
 
@@ -399,7 +405,7 @@ PPT 导演视频的矩形聚焦由 `SlideNarration.focusPlanJson` 与 `alignment
 | 新增/改绘图引擎 | `agents/catalog.py` + `*_agent.py` + `web/.../CanvasPanel.tsx` + 新 Canvas |
 | 改图表 UI/布局 | `features/diagram/ui/` |
 | 改 AI 招聘 / ATS 模块 | `features/recruit/` + `api-diagram/app/api/routes_talent.py` / `routes_recruit.py` + `services/ats_scoring_service.py` / `talent_screening_service.py` / `recruit_service.py` / `resume_lab_service.py` + `models/recruit.py` + `sql/*.sql` |
-| 改 AI 学习路径模块 | `features/learn/` + `api-diagram/app/api/routes_learn.py` + `services/learn_curriculum*.py` / `learn_service.py` + `models/learn.py` + `sql/005_learn_tables.sql` |
+| 改学习中心（学习路径 / 开源日报与项目分享） | `features/learn/` + `pages/home/ProjectRadarWidget.tsx` + `api-diagram/app/api/routes_learn.py` / `routes_learn_radar.py` + `services/learn_curriculum*.py` / `learn_service.py` / `learn_radar_service.py` / `learn_radar_collector.py` / `learn_radar_image_service.py` / `learn_radar_scheduler.py` / `learn_radar_seed.py` + `models/learn*.py` + `sql/005_learn_tables.sql` / `006_learn_radar_tables.sql` |
 | 改登录/权限 | `api-diagram/app/api/routes_auth.py` + `guest_session_service.py` + `identity_service.py` + `web/shared/lib/config/guestSession.ts` |
 | 租户用户管理（本租户） | `routes_admin.py` + `UserManagementPanel.tsx`（admin/owner） |
 | **平台用户中心（跨租户）** | `routes_platform_admin.py` + `PlatformUserCenterWindow.tsx` / `PlatformUserCenterPanel.tsx` / `PlatformQuotaProfilesPanel.tsx`（桌面入口；`PLATFORM_ADMIN_EMAILS`） |

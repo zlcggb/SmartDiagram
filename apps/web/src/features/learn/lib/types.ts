@@ -1,4 +1,5 @@
 export type LearningTrack =
+  | "prologue"
   | "core"
   | "frontend"
   | "backend"
@@ -275,9 +276,12 @@ export interface TutorMessage {
 export interface QuizAttemptSummary {
   id: string;
   source: "ai" | "builtin";
+  status?: string;
   score: number;
   passed: boolean;
+  question_count?: number;
   created_at: string;
+  submitted_at?: string | null;
 }
 
 export interface PathEdge {
@@ -373,3 +377,17 @@ export type TutorStreamEvent =
   | { type: "delta"; delta?: string; content?: string }
   | { type: "done"; message_id?: string; content?: string; message?: TutorMessage }
   | { type: "error"; message: string };
+
+export interface LocalProgressSyncItem {
+  path_id: string;
+  node_id: string;
+  status?: NodeStatus;
+  notes?: string;
+  submission_url?: string;
+  best_quiz_score?: number | null;
+  quiz_attempts_count?: number;
+}
+
+export interface LocalProgressSyncResponse {
+  synced_count: number;
+}

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { pitfallStory, projectCaseStory, realCaseStory } from '../lib/caseStories';
 import { CaseStoryDeck } from './CaseStoryDeck';
+import { RoughInlineText, RoughLeadItem } from './RoughNotePrimitives';
 import type {
   VisualAiPlaybook,
   VisualCaseStudy,
@@ -97,7 +98,9 @@ export function PitfallCompareSection({ nodeId, compares }: PitfallCompareSectio
                   <XCircle className="h-3.5 w-3.5 shrink-0" />
                   <span>容易翻车的做法</span>
                 </div>
-                <p className="mt-1 text-[13px] leading-relaxed text-slate-700">{cmp.bad}</p>
+                <p className="mt-1 text-[13px] leading-relaxed text-slate-700">
+                  <RoughInlineText text={cmp.bad} defaultTone="coral" />
+                </p>
               </div>
 
               <div className="bg-emerald-50/40 px-3.5 py-3">
@@ -106,7 +109,7 @@ export function PitfallCompareSection({ nodeId, compares }: PitfallCompareSectio
                   <span>省心稳妥的做法</span>
                 </div>
                 <p className="mt-1 text-[13px] font-medium leading-relaxed text-slate-800">
-                  {cmp.good}
+                  <RoughInlineText text={cmp.good} defaultTone="mint" />
                 </p>
               </div>
             </div>
@@ -116,7 +119,7 @@ export function PitfallCompareSection({ nodeId, compares }: PitfallCompareSectio
                 <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
                 <span>
                   <strong className="font-semibold text-slate-800">为什么：</strong>
-                  {cmp.why}
+                  <RoughInlineText text={cmp.why} defaultTone="yellow" />
                 </span>
               </div>
             )}
@@ -147,16 +150,18 @@ export function WhenToUseSection({ decision }: WhenToUseSectionProps) {
 
       <div className="grid grid-cols-1 gap-3 @[500px]:grid-cols-2">
         {useWhen.length > 0 && (
-          <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/35 p-3.5">
-            <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-emerald-800">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-              <span>适合用它的时候</span>
+          <div className="learn-note-paper rounded-xl border border-emerald-200/85 bg-[#fffef9] p-3.5 shadow-[0_2px_10px_rgba(16,185,129,0.05)]">
+            <div className="learn-washi-tag inline-flex items-center gap-1.5 rounded-md border border-emerald-200/85 bg-emerald-50/85 px-2.5 py-0.5 text-[12px] font-semibold text-emerald-800 shadow-[0_1px_2px_rgba(5,150,105,0.06)]">
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+              <span className="text-emerald-900">适合用它的时候</span>
             </div>
-            <ul className="mt-2 space-y-1.5 text-[13px] leading-relaxed text-slate-700">
+            <ul className="mt-2.5 space-y-2 text-[13px] leading-relaxed text-slate-700">
               {useWhen.map((item, idx) => (
                 <li key={`use-${idx}`} className="flex items-start gap-2">
                   <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
-                  <span>{item}</span>
+                  <span className="min-w-0 flex-1">
+                    <RoughLeadItem text={item} tone="mint" />
+                  </span>
                 </li>
               ))}
             </ul>
@@ -164,16 +169,18 @@ export function WhenToUseSection({ decision }: WhenToUseSectionProps) {
         )}
 
         {avoidWhen.length > 0 && (
-          <div className="rounded-xl border border-amber-200/90 bg-amber-50/45 p-3.5">
-            <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-amber-900">
-              <Hand className="h-4 w-4 shrink-0 text-amber-600" />
-              <span>千万别硬套的时候</span>
+          <div className="learn-note-paper rounded-xl border border-amber-200/90 bg-[#fffef9] p-3.5 shadow-[0_2px_10px_rgba(245,158,11,0.05)]">
+            <div className="learn-washi-tag inline-flex items-center gap-1.5 rounded-md border border-amber-200/90 bg-amber-50/85 px-2.5 py-0.5 text-[12px] font-semibold text-amber-900 shadow-[0_1px_2px_rgba(180,83,9,0.06)]">
+              <Hand className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+              <span className="text-amber-950">千万别硬套的时候</span>
             </div>
-            <ul className="mt-2 space-y-1.5 text-[13px] leading-relaxed text-slate-700">
+            <ul className="mt-2.5 space-y-2 text-[13px] leading-relaxed text-slate-700">
               {avoidWhen.map((item, idx) => (
                 <li key={`avoid-${idx}`} className="flex items-start gap-2">
                   <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
-                  <span>{item}</span>
+                  <span className="min-w-0 flex-1">
+                    <RoughLeadItem text={item} tone="coral" />
+                  </span>
                 </li>
               ))}
             </ul>
@@ -276,8 +283,8 @@ export function ActionPlaybookSection({ playbook }: ActionPlaybookSectionProps) 
                   }
                   className={`flex w-full cursor-pointer items-start gap-3 rounded-xl border px-3.5 py-2.5 text-left text-[13.5px] leading-relaxed transition-all duration-200 ${
                     done
-                      ? 'border-emerald-300 bg-emerald-50/60 text-emerald-900'
-                      : 'border-slate-200/70 bg-slate-50/50 text-slate-700 hover:border-[#0071e3]/40 hover:bg-white'
+                      ? 'border-emerald-300 border-l-[3px] border-l-emerald-500 bg-emerald-50/60 text-emerald-900'
+                      : 'learn-note-paper border-slate-200/85 border-l-[3px] border-l-sky-400/75 bg-[#fffef9] text-slate-700 hover:border-[#0071e3]/45 hover:shadow-xs'
                   }`}
                 >
                   <span
@@ -287,9 +294,7 @@ export function ActionPlaybookSection({ playbook }: ActionPlaybookSectionProps) 
                   >
                     {done ? <Check className="h-3 w-3" /> : idx + 1}
                   </span>
-                  <span className={done ? 'line-through decoration-emerald-400/70' : ''}>
-                    {step}
-                  </span>
+                  <RoughLeadItem text={step} tone="sky" checked={done} className="min-w-0 flex-1" />
                 </button>
               </li>
             );

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { RoughUnderline } from './RoughNotePrimitives';
 
 const SLIDE_AUTO_MS = 6500;
 
@@ -178,7 +179,7 @@ export function KineticMarkdownDeck({ markdown, components }: KineticMarkdownDec
       </div>
 
       {viewMode === 'deck' && currentSlide ? (
-        <div className="overflow-hidden rounded-2xl border border-slate-200/85 bg-white shadow-[0_2px_10px_rgba(15,23,42,0.03)]">
+        <div className="learn-note-paper overflow-hidden rounded-2xl border border-slate-200/85 bg-[#fffef9] shadow-[0_2px_12px_rgba(15,23,42,0.03)]">
           {/* 幻灯进度条 */}
           {hasMultipleSlides && (
             <div className="h-[3px] w-full bg-slate-100">
@@ -190,12 +191,12 @@ export function KineticMarkdownDeck({ markdown, components }: KineticMarkdownDec
           )}
 
           <div key={`slide-card-${safeIdx}`} className="learn-deck-card-enter p-4.5 sm:p-5">
-            <div className="mb-3 flex items-center gap-2">
-              <span className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-[#0071e3] text-[12px] font-bold text-white tabular-nums">
+            <div className="mb-3.5 flex items-center gap-2.5 border-b border-dashed border-slate-200/90 pb-2.5">
+              <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full border-2 border-[#0071e3]/25 bg-[#eff6ff] text-[12px] font-bold text-[#0071e3] tabular-nums">
                 {safeIdx + 1}
               </span>
-              <h3 className="text-[15.5px] font-bold tracking-tight text-slate-900">
-                {currentSlide.title}
+              <h3 className="min-w-0 text-[15.5px] font-bold tracking-tight text-slate-900">
+                <RoughUnderline tone="sky">{currentSlide.title}</RoughUnderline>
               </h3>
             </div>
 
@@ -272,7 +273,7 @@ export function KineticMarkdownDeck({ markdown, components }: KineticMarkdownDec
           )}
         </div>
       ) : (
-        <div className="learn-markdown learn-kinetic-deck rounded-2xl border border-slate-200/80 bg-white p-5">
+        <div className="learn-note-paper learn-markdown learn-kinetic-deck rounded-2xl border border-slate-200/85 bg-[#fffef9] p-5 shadow-[0_2px_12px_rgba(15,23,42,0.03)]">
           <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
             {markdown}
           </ReactMarkdown>

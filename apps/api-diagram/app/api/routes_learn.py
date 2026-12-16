@@ -12,7 +12,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
 from app.core.logger import logger
-from app.services.identity_service import require_request_identity
+from app.services.identity_service import (
+    enforce_browser_origin,
+    require_request_identity,
+    resolve_request_identity,
+)
 from app.services.learn_service import (
     LearnConflictError,
     LearnNotFoundError,
@@ -26,6 +30,7 @@ from app.services.learn_service import (
     list_paths,
     stream_tutor_reply,
     submit_quiz,
+    sync_local_progress,
     update_node_progress,
     validate_tutor_payload,
 )
@@ -34,25 +39,40 @@ from app.services.permission_service import permission_context_from_identity
 router = APIRouter(prefix="/learn", tags=["learn"])
 
 
-def _identity_context(request: Request) -> dict[str, Any]:
-    identity = require_request_identity(request)
+def _build_user_context(identity) -> dict[str, Any]:
     context = permission_context_from_identity(identity, {})
-    if identity.kind == "guest":
-        owner_id = f"guest:{identity.guest_id}"
-        user_id = None
-    else:
-        raw_user_id = str((identity.user or {}).get("id") or context.get("user_id") or "")
-        owner_id = f"user:{raw_user_id}"
-        user_id = raw_user_id or None
+    raw_user_id = str((identity.user or {}).get("id") or context.get("user_id") or "")
     return {
         **context,
-        "owner_id": owner_id,
-        "learn_user_id": user_id,
+        "owner_id": f"user:{raw_user_id}",
+        "learn_user_id": raw_user_id or None,
+        "is_authenticated_user": True,
     }
+
+
+def _optional_user_context(request: Request) -> dict[str, Any]:
+    if request.headers.get("origin") or request.headers.get("referer"):
+        enforce_browser_origin(request)
+    try:
+        identity = resolve_request_identity(request)
+    except Exception:
+        identity = None
+    if identity is not None and identity.kind == "user":
+        return _build_user_context(identity)
+    return {"is_authenticated_user": False}
+
+
+def _require_user_context(request: Request) -> dict[str, Any]:
+    identity = require_request_identity(request)
+    if identity.kind != "user":
+        raise HTTPException(status_code=401, detail="authentication_required")
+    return _build_user_context(identity)
 
 
 def _raise_learn_error(exc: Exception) -> None:
     if isinstance(exc, PermissionError):
+        if str(exc) == "authentication_required":
+            raise HTTPException(status_code=401, detail="authentication_required") from exc
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     if isinstance(exc, LearnNotFoundError):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -105,7 +125,7 @@ async def get_learn_paths(
     request: Request,
     session: AsyncSession = Depends(get_session),
 ):
-    context = _identity_context(request)
+    context = _optional_user_context(request)
     return await list_paths(session, context)
 
 
@@ -115,7 +135,7 @@ async def get_learn_path_detail(
     request: Request,
     session: AsyncSession = Depends(get_session),
 ):
-    context = _identity_context(request)
+    context = _optional_user_context(request)
     try:
         return await get_path_detail(session, context, path_id)
     except (PermissionError, ValueError) as exc:
@@ -129,7 +149,7 @@ async def get_learn_node_detail(
     request: Request,
     session: AsyncSession = Depends(get_session),
 ):
-    context = _identity_context(request)
+    context = _optional_user_context(request)
     try:
         return await get_node_detail(session, context, path_id, node_id)
     except (PermissionError, ValueError) as exc:
@@ -143,7 +163,7 @@ async def post_learn_node_progress(
     request: Request,
     session: AsyncSession = Depends(get_session),
 ):
-    context = _identity_context(request)
+    context = _require_user_context(request)
     body = await _read_json_dict(request, allow_empty=True)
     try:
         return await update_node_progress(session, context, path_id, node_id, body)
@@ -157,8 +177,22 @@ async def get_learn_progress_summary(
     request: Request,
     session: AsyncSession = Depends(get_session),
 ):
-    context = _identity_context(request)
+    context = _optional_user_context(request)
     return await get_progress_summary(session, context)
+
+
+@router.post("/progress/sync")
+async def post_learn_progress_sync(
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+):
+    context = _require_user_context(request)
+    body = await _read_json_dict(request)
+    try:
+        return await sync_local_progress(session, context, body)
+    except (PermissionError, ValueError) as exc:
+        await session.rollback()
+        _raise_learn_error(exc)
 
 
 @router.post("/paths/{path_id}/nodes/{node_id}/tutor/stream")
@@ -168,7 +202,7 @@ async def post_learn_tutor_stream(
     request: Request,
     session: AsyncSession = Depends(get_session),
 ):
-    context = _identity_context(request)
+    context = _require_user_context(request)
     body = await _read_json_dict(request)
     try:
         validated = validate_tutor_payload(path_id, node_id, body)
@@ -204,7 +238,7 @@ async def delete_learn_tutor_history(
     request: Request,
     session: AsyncSession = Depends(get_session),
 ):
-    context = _identity_context(request)
+    context = _require_user_context(request)
     try:
         return await delete_tutor_history(session, context, path_id, node_id)
     except (PermissionError, ValueError) as exc:
@@ -219,7 +253,7 @@ async def post_learn_quiz_generate(
     request: Request,
     session: AsyncSession = Depends(get_session),
 ):
-    context = _identity_context(request)
+    context = _optional_user_context(request)
     body = await _read_json_dict(request, allow_empty=True)
     try:
         return await generate_quiz(session, context, path_id, node_id, body)
@@ -235,7 +269,7 @@ async def post_learn_quiz_submit(
     request: Request,
     session: AsyncSession = Depends(get_session),
 ):
-    context = _identity_context(request)
+    context = _optional_user_context(request)
     body = await _read_json_dict(request)
     try:
         return await submit_quiz(session, context, path_id, node_id, body)

@@ -634,5 +634,89 @@
       "只放纯色网格不配棚拍 HDR 环境光，还把 roughness 设得过高，导出变成一块死黑灰暗塑料白模": "无光塑料感 vs 棚拍PBR质感",
       "每次做 3D 都手写 200 行 Three.js 相机/灯光/Raycaster 胶水代码，或主线程裸跑 eval，到手机 AR 又得重写一遍": "200行胶水 vs 声明式标签"
     }
+  },
+  "pro-01-design-empathy": {
+    "scenarios": [
+      "把“做个 AI 学习平台”砍成“专治小白报错截图翻译器”",
+      "面试官不问“你会用吗”，问出“上次花了 40 分钟贴图”真痛点"
+    ],
+    "projects": [
+      "Stanford d.school 设计思维五步官方指南",
+      "The Mom Test（别问妈妈你的点子好不好 · 访谈实战法）"
+    ],
+    "comparisons": {
+      "一有灵感立刻新建项目写首页、配数据库、调好看字体，写了两周再问朋友“我觉得这东西好不好”": "先访谈再动手",
+      "访谈时推销自己的想法：“如果我做个能自动整理周报的软件，每个月 10 块钱你买吗？”": "只问过去事实"
+    }
+  },
+  "pro-02-ideate-prototype": {
+    "scenarios": [
+      "Gemini 先否定常规仪表盘，选出“三秒语音便签”惊艳用户",
+      "在 Bolt 扔掉两版不好用的原型，省下两周返工"
+    ],
+    "projects": [
+      "Google Gemini（多方案发散与需求精简伙伴）",
+      "Bolt.new（StackBlitz · 浏览器全栈沙箱极速原型）"
+    ],
+    "comparisons": {
+      "一打开 Bolt 就敲一句“帮我做个带登录、数据库、支付和 AI 聊天全套的淘宝网”，然后越改越卡死": "先砍成极简假原型",
+      "找用户试玩假原型时，坐在旁边不停嘴指导：“点右上角那个灰色小字、对对就是那个”": "闭嘴看真人点"
+    }
+  },
+  "pro-03-editor-github": {
+    "scenarios": [
+      "改坏支付按钮后 10 秒“读档复活”，不再通宵重写",
+      "用 Kiro 把口头大需求拆成小钩子，Cursor 精细修样式，Antigravity 浏览器验货"
+    ],
+    "projects": [
+      "Cursor & Kiro & Antigravity（现代 AI 原生编辑器接力阵营）",
+      "GitHub + Git（现代软件工业的时光机与云端枢纽）"
+    ],
+    "comparisons": {
+      "代码下载后不建 Git 也不推 GitHub，一个文件夹连改 30 天，甚至用“项目最终版、项目真最终版2”来备份": "小步提交留档",
+      "图省事直接在聊天框让 AI 把本地整包上传 GitHub，结果没加 `.gitignore`，把 `.env` 里的 API Key 一起推上了公开库": "先锁忽略名单"
+    }
+  },
+  "pro-04-data-storage": {
+    "scenarios": [
+      "把“个人写死的本地数组” 1 小时换成 Supabase 真登录与真表",
+      "给作品加上原图上传功能，用 Cloudflare R2 躲过天价流量陷阱"
+    ],
+    "projects": [
+      "Supabase（supabase/supabase · 开源 Postgres 全栈后端）",
+      "Cloudflare R2（零出库费对象存储 + 边缘 CDN）"
+    ],
+    "comparisons": {
+      "图快直接在 Supabase 控制台把表的 RLS 安全锁关掉（Disable RLS），或者把 `SUPABASE_SERVICE_ROLE_KEY` 写进前端代码里": "必开行级权限锁",
+      "把几 MB 的用户上传图片编码成一长串 Base64 文字，直接塞进 Supabase 数据库的 text 字段里": "大图进对象存储"
+    }
+  },
+  "pro-05-deploy-netlify": {
+    "scenarios": [
+      "改完店主反馈的一句按钮文案，推完代码喝口水线上就更新好了",
+      "加了 1 行 `_redirects` 规则，秒治子页面“一点刷新就 404”的怪病"
+    ],
+    "projects": [
+      "Netlify（Git 工作流自动化前端与全栈边缘托管）",
+      "GitHub + Netlify 原子化回滚机制（Atomic Deploys）"
+    ],
+    "comparisons": {
+      "图省事把 `.env` 里的密钥写死进代码或强行关掉 `.gitignore` 推给 Netlify 读取": "变量填后台面板",
+      "本地写好代码直接盲推 GitHub 等线上报错，也不先自己试着构建一次、也不加单页路由兜底": "先构建并配兜底"
+    }
+  },
+  "pro-06-deploy-aliyun": {
+    "scenarios": [
+      "需要跑 3 分钟的大模型文档分析后台，从本地顺利搬家上阿里云",
+      "用安全组关死内网端口 + 配好 `/health` 探活，睡安稳觉"
+    ],
+    "projects": [
+      "阿里云 ECS & Docker Compose（标准可控全栈容器化方案）",
+      "Nginx / Caddy 反向代理与最小权限安全组防线"
+    ],
+    "comparisons": {
+      "在阿里云安全组图省事点“全部放行（1-65535 端口对所有人开放）”，或把数据库密码、`service_role` 密钥写进 `Dockerfile` 镜像里": "最小端口密留主机",
+      "登录阿里云终端以后，在机器里直接跑个不带保护的后台进程就关掉 SSH 窗口，一关电脑程序就断掉了": "容器守护加探活"
+    }
   }
 }

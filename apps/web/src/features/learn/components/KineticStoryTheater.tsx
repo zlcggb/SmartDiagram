@@ -18,6 +18,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { NodeVisualGuide } from '../lib/types';
+import { RoughInlineText, RoughStructuredCopy } from './RoughNotePrimitives';
 
 const ACT_DURATION_MS = 5000;
 const TICK_MS = 100;
@@ -136,13 +137,13 @@ function KineticStageCanvas({
           </div>
 
           <div className="rounded-xl border border-rose-200/70 bg-white/95 p-3.5 shadow-2xs">
-            <p
+            <div
               className={`font-semibold leading-relaxed text-slate-900 ${
                 isLargeModal ? 'text-[16px]' : 'text-[14.5px]'
               }`}
             >
-              {painText}
-            </p>
+              <RoughStructuredCopy text={painText} tone="bad" compact />
+            </div>
           </div>
 
           {primaryCompare?.bad && (
@@ -150,7 +151,7 @@ function KineticStageCanvas({
               <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
               <div>
                 <span className="font-semibold">典型踩坑动作：</span>
-                <span>{primaryCompare.bad}</span>
+                <RoughInlineText text={primaryCompare.bad} defaultTone="coral" />
               </div>
             </div>
           )}
@@ -176,14 +177,14 @@ function KineticStageCanvas({
                 isLargeModal ? 'text-[17px]' : 'text-[15px]'
               }`}
             >
-              <strong>“{metaphorHeadline}”</strong>
+              “<RoughInlineText text={metaphorHeadline} defaultTone="yellow" />”
             </p>
           </div>
 
           <div className="grid grid-cols-1 items-center gap-2.5 @[480px]:grid-cols-[1fr_auto_1.2fr]">
             <div className="rounded-xl border border-slate-200/80 bg-white p-3 text-[12.5px] leading-relaxed text-slate-700">
               <div className="mb-1 text-[11px] font-semibold text-slate-500">🏠 日常常识</div>
-              {metaphorBody}
+              <RoughStructuredCopy text={metaphorBody} tone="info" compact />
             </div>
 
             <div className="hidden items-center justify-center @[480px]:flex">
@@ -196,7 +197,10 @@ function KineticStageCanvas({
               <div className="mb-1 text-[11px] font-semibold text-emerald-700">
                 ⚡ 对应到「{nodeTitle}」
               </div>
-              {guide.diagram?.caption || guide.when_to_use?.use_when?.[0] || metaphorHeadline}
+              <RoughInlineText
+                text={guide.diagram?.caption || guide.when_to_use?.use_when?.[0] || metaphorHeadline}
+                defaultTone="mint"
+              />
             </div>
           </div>
         </div>
@@ -262,7 +266,7 @@ function KineticStageCanvas({
           {guide.diagram?.caption && (
             <p className="rounded-lg bg-slate-50 px-3 py-1.5 text-[12px] leading-relaxed text-slate-600">
               <strong className="font-semibold text-slate-800">路线规律：</strong>
-              {guide.diagram.caption}
+              <RoughInlineText text={guide.diagram.caption} defaultTone="sky" />
             </p>
           )}
         </div>
@@ -291,7 +295,10 @@ function KineticStageCanvas({
                 <span className="font-semibold text-rose-600">中途卡死拦停</span>
               </div>
               <p className="mt-1 text-[12.5px] text-slate-700">
-                {primaryCompare?.bad || '凭感觉硬写，不加约束和验证'}
+                <RoughInlineText
+                  text={primaryCompare?.bad || '凭感觉硬写，不加约束和验证'}
+                  defaultTone="coral"
+                />
               </p>
               <div className="mt-2 h-2 overflow-hidden rounded-full bg-rose-100">
                 <div
@@ -311,7 +318,10 @@ function KineticStageCanvas({
                 <span className="font-semibold text-emerald-700">一路畅通通关</span>
               </div>
               <p className="mt-1 text-[12.5px] font-medium text-slate-800">
-                {primaryCompare?.good || '按流程立好规矩，步步有兜底验证'}
+                <RoughInlineText
+                  text={primaryCompare?.good || '按流程立好规矩，步步有兜底验证'}
+                  defaultTone="mint"
+                />
               </p>
               <div className="mt-2 h-2 overflow-hidden rounded-full bg-emerald-100">
                 <div
@@ -327,7 +337,7 @@ function KineticStageCanvas({
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
               <span>
                 <strong className="font-semibold text-slate-900">背后原因：</strong>
-                {primaryCompare.why}
+                <RoughInlineText text={primaryCompare.why} defaultTone="yellow" />
               </span>
             </div>
           )}
@@ -656,12 +666,12 @@ export function KineticStoryTheater({ nodeTitle, guide }: KineticStoryTheaterPro
               </span>
             </div>
             <p className="min-w-0 flex-1 text-[12.5px] font-medium text-slate-800">
-              {currentAct.speechText}
+              <RoughInlineText text={currentAct.speechText} defaultTone="yellow" />
             </p>
           </div>
 
           <p className="rounded-xl border border-slate-200/70 bg-slate-50/70 px-3.5 py-2.5 text-[13.5px] leading-relaxed text-slate-800">
-            {currentAct.narration}
+            <RoughInlineText text={currentAct.narration} defaultTone="yellow" />
           </p>
 
           <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="故事分幕导航">
@@ -777,7 +787,9 @@ export function KineticStoryTheater({ nodeTitle, guide }: KineticStoryTheaterPro
                 </div>
               </div>
 
-              <p className="text-[14px] leading-relaxed text-slate-800">{currentAct.narration}</p>
+              <p className="text-[14px] leading-relaxed text-slate-800">
+                <RoughInlineText text={currentAct.narration} defaultTone="yellow" />
+              </p>
             </div>
           </div>
         </div>

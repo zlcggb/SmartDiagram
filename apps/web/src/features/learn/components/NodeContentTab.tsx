@@ -15,8 +15,6 @@ import {
   Code2,
   ExternalLink,
   Flag,
-  Flame,
-  Lightbulb,
   Square,
 } from 'lucide-react';
 import { type Components } from 'react-markdown';
@@ -33,6 +31,12 @@ import { InteractiveVisualizerCard } from './InteractiveVisualizerCard';
 import { KineticMarkdownDeck } from './KineticMarkdownDeck';
 import { KineticStoryTheater } from './KineticStoryTheater';
 import { MermaidDiagramCard } from './MermaidDiagramCard';
+import {
+  RoughEditorialLeadCard,
+  RoughHighlight,
+  RoughInlineText,
+  RoughLeadItem,
+} from './RoughNotePrimitives';
 import { PlainGlossarySection, StoryIllustrationCard } from './StoryIllustrationCard';
 import {
   ActionPlaybookSection,
@@ -217,46 +221,26 @@ function NodeContentBody({
     <article className="learn-panel-scroll @container min-h-0 flex-1 space-y-8 px-6 py-5">
       {/* 第 1 步：导读故事卡（痛点共鸣 + 一句话大白话比喻，先立感觉再看图） */}
       <header className="space-y-3.5">
-        <div className="flex flex-wrap items-center gap-2 text-[12px] text-slate-500 tabular-nums">
-          <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
+        <div className="flex flex-wrap items-center gap-2.5 text-[12px] text-slate-500 tabular-nums">
+          <span className="inline-flex items-center rounded-full border border-teal-800/15 bg-[#f2f8f7] px-2.5 py-0.5 font-medium text-[#1e4e56] shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
             {node.stage}
           </span>
-          <span>·</span>
+          <span className="text-slate-300" aria-hidden="true">
+            ·
+          </span>
           <span>{DIFFICULTY_LABELS[node.difficulty] ?? node.difficulty}</span>
-          <span>·</span>
+          <span className="text-slate-300" aria-hidden="true">
+            ·
+          </span>
           <span>约 {node.estimated_minutes} 分钟</span>
         </div>
 
         {(leadHeadline || painPoint || metaphor || summaryFallback) && (
-          <div className="overflow-hidden rounded-2xl border border-[#0071e3]/20 bg-gradient-to-b from-[#f4f9ff] to-white p-4 shadow-[0_2px_10px_rgba(0,113,227,0.05)]">
-            {leadHeadline && (
-              <p className="text-[16px] font-bold leading-snug tracking-tight text-slate-900">
-                {leadHeadline}
-              </p>
-            )}
-
-            <div className="mt-3 space-y-2.5 text-[13.5px] leading-relaxed">
-              {painPoint && (
-                <div className="flex items-start gap-2 rounded-xl border border-amber-200/80 bg-amber-50/65 px-3 py-2 text-slate-700">
-                  <Flame className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-                  <div>
-                    <span className="font-semibold text-amber-900">你可能遇过这种抓狂时刻：</span>
-                    <span>{painPoint}</span>
-                  </div>
-                </div>
-              )}
-
-              {(metaphor || summaryFallback) && (
-                <div className="flex items-start gap-2 rounded-xl border border-slate-200/75 bg-white px-3 py-2 text-slate-700">
-                  <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-[#0071e3]" />
-                  <div>
-                    <span className="font-semibold text-slate-900">打个生活比方：</span>
-                    <span>{metaphor || summaryFallback}</span>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
+          <RoughEditorialLeadCard
+            headline={leadHeadline}
+            painPoint={painPoint}
+            metaphor={metaphor || summaryFallback}
+          />
         )}
       </header>
 
@@ -327,65 +311,81 @@ function NodeContentBody({
           )}
 
           {node.hands_on_task && (
-            <section aria-label="动手自检" className="space-y-3 border-t border-slate-100 pt-6">
-              <div className="flex items-baseline justify-between gap-3">
-                <h3 className="text-[15px] font-semibold text-slate-900">
-                  动手验收：{node.hands_on_task.title}
-                </h3>
+            <div className="border-t border-slate-100 pt-6">
+              <section
+                aria-label="动手自检"
+                className="learn-note-paper space-y-3 rounded-2xl border border-slate-200/85 bg-[#fffef9] p-4 shadow-[0_2px_10px_rgba(15,23,42,0.03)]"
+              >
+                <div className="flex items-baseline justify-between gap-3">
+                  <h3 className="text-[15px] font-semibold text-slate-900">
+                    动手验收：{node.hands_on_task.title}
+                  </h3>
+                  {checklist.length > 0 && (
+                    <span className="shrink-0 text-[12px] font-semibold text-slate-800 tabular-nums">
+                      <RoughHighlight
+                        tone={
+                          completedChecklistCount === checklist.length && checklist.length > 0
+                            ? 'mint'
+                            : 'sky'
+                        }
+                      >
+                        {completedChecklistCount} / {checklist.length}
+                      </RoughHighlight>
+                    </span>
+                  )}
+                </div>
+
+                <div className="space-y-1.5 text-[13px] leading-relaxed text-slate-700">
+                  {node.hands_on_task.goal && (
+                    <p>
+                      <span className="font-semibold text-slate-800">目标：</span>
+                      <RoughInlineText text={node.hands_on_task.goal} defaultTone="yellow" />
+                    </p>
+                  )}
+                  {node.hands_on_task.deliverable && (
+                    <p>
+                      <span className="font-semibold text-slate-800">产出：</span>
+                      <RoughInlineText text={node.hands_on_task.deliverable} defaultTone="sky" />
+                    </p>
+                  )}
+                </div>
+
                 {checklist.length > 0 && (
-                  <span className="shrink-0 text-[12px] font-semibold text-[#0071e3] tabular-nums">
-                    {completedChecklistCount} / {checklist.length}
-                  </span>
+                  <ul className="space-y-1.5 pt-1">
+                    {checklist.map((item, idx) => {
+                      const checked = Boolean(checkedItems[idx]);
+                      return (
+                        <li key={`${node.id}-chk-${idx}`}>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCheckedItems((prev) => ({ ...prev, [idx]: !prev[idx] }))
+                            }
+                            className={`flex w-full cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13.5px] transition ${
+                              checked
+                                ? 'bg-emerald-50/70 text-emerald-800'
+                                : 'text-slate-700 hover:bg-slate-100/70'
+                            }`}
+                          >
+                            {checked ? (
+                              <CheckSquare className="mt-0.5 h-4 w-4 shrink-0 text-[#10b981]" />
+                            ) : (
+                              <Square className="mt-0.5 h-4 w-4 shrink-0 text-slate-300" />
+                            )}
+                            <RoughLeadItem
+                              text={item}
+                              tone="mint"
+                              checked={checked}
+                              className="min-w-0 flex-1"
+                            />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
                 )}
-              </div>
-
-              <div className="space-y-1 text-[13px] leading-relaxed text-slate-600">
-                {node.hands_on_task.goal && (
-                  <p>
-                    <span className="font-medium text-slate-800">目标：</span>
-                    <span>{node.hands_on_task.goal}</span>
-                  </p>
-                )}
-                {node.hands_on_task.deliverable && (
-                  <p>
-                    <span className="font-medium text-slate-800">产出：</span>
-                    <span>{node.hands_on_task.deliverable}</span>
-                  </p>
-                )}
-              </div>
-
-              {checklist.length > 0 && (
-                <ul className="space-y-1.5 pt-1">
-                  {checklist.map((item, idx) => {
-                    const checked = Boolean(checkedItems[idx]);
-                    return (
-                      <li key={`${node.id}-chk-${idx}`}>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setCheckedItems((prev) => ({ ...prev, [idx]: !prev[idx] }))
-                          }
-                          className={`flex w-full cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13.5px] transition ${
-                            checked
-                              ? 'bg-emerald-50/60 text-emerald-800'
-                              : 'text-slate-700 hover:bg-slate-50'
-                          }`}
-                        >
-                          {checked ? (
-                            <CheckSquare className="mt-0.5 h-4 w-4 shrink-0 text-[#10b981]" />
-                          ) : (
-                            <Square className="mt-0.5 h-4 w-4 shrink-0 text-slate-300" />
-                          )}
-                          <span className={checked ? 'line-through decoration-emerald-400/70' : ''}>
-                            {item}
-                          </span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </section>
+              </section>
+            </div>
           )}
 
           {codeExamples.length > 0 && (

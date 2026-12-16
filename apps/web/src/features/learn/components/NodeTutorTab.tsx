@@ -7,6 +7,7 @@ import {
   BookmarkPlus,
   Bot,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Copy,
@@ -19,6 +20,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { StickToBottom, useStickToBottomContext } from 'use-stick-to-bottom';
+import { usePlatformAuth } from '@/shared/store/authStore';
 import { clearNodeTutorHistory, streamNodeTutor } from '../lib/api';
 import { openDiagramFromLearnTutor } from '../lib/openInDiagram';
 import { splitTutorMarkdownBlocks, stripFollowupsForCopy } from '../lib/tutorBlocks';
@@ -362,6 +364,8 @@ export function NodeTutorTab({
   onOpenNotesTab,
 }: NodeTutorTabProps) {
   const navigate = useNavigate();
+  const isAuthenticated = usePlatformAuth((s) => Boolean(s.session));
+  const openLogin = usePlatformAuth((s) => s.openLogin);
   const [mode, setMode] = useState<TutorMode>('explain');
   const [useKnowledgeBase, setUseKnowledgeBase] = useState(true);
   const [input, setInput] = useState('');
@@ -386,6 +390,15 @@ export function NodeTutorTab({
     };
   }, []);
 
+  // 退出登录或会话失效时立即中止进行中的流
+  useEffect(() => {
+    if (!isAuthenticated) {
+      const controller = abortRef.current;
+      abortRef.current = null;
+      controller?.abort();
+    }
+  }, [isAuthenticated]);
+
   const activeModeMeta = TUTOR_MODES.find((m) => m.id === mode) ?? TUTOR_MODES[0];
 
   const handleStop = () => {
@@ -394,7 +407,7 @@ export function NodeTutorTab({
 
   const handleSend = useCallback(
     async (rawQuestion?: string, overrideMode?: TutorMode) => {
-      if (streaming) return;
+      if (!isAuthenticated || streaming) return;
       const question = (rawQuestion ?? input).trim();
       if (!question) return;
 
@@ -504,7 +517,7 @@ export function NodeTutorTab({
         }
       }
     },
-    [streaming, input, mode, onAppendMessage, pathId, node.id, useKnowledgeBase],
+    [isAuthenticated, streaming, input, mode, onAppendMessage, pathId, node.id, useKnowledgeBase],
   );
 
   const handleSendFollowUp = useCallback(
@@ -527,7 +540,7 @@ export function NodeTutorTab({
   );
 
   const handleConfirmClear = async () => {
-    if (clearing) return;
+    if (!isAuthenticated || clearing) return;
     abortRef.current?.abort();
     setClearing(true);
     setErrorMsg(null);
@@ -572,6 +585,64 @@ export function NodeTutorTab({
       followupChips: chips,
     };
   }, [messages]);
+
+  if (!isAuthenticated) {
+    return (
+      <div className="learn-panel-scroll flex min-h-0 flex-1 flex-col bg-[#f8fafc] px-5 py-6">
+        <div className="mx-auto my-auto w-full max-w-md rounded-2xl border border-slate-200/85 bg-white p-6 shadow-xs">
+          <div className="flex items-center gap-3">
+            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl border border-[#0071e3]/15 bg-[#0071e3]/8 text-[#0071e3]">
+              <Bot className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-[15px] font-semibold tracking-tight text-slate-900">
+                AI 1对1 工程导师登录解锁
+              </h3>
+              <p className="mt-0.5 truncate text-[12px] text-slate-500">
+                当前节点：{node.title}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-4 rounded-xl border border-emerald-200/80 bg-emerald-50/60 px-3.5 py-2.5 text-[12px] leading-relaxed text-emerald-950">
+            <div className="flex items-start gap-2">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#10b981]" />
+              <p>
+                <strong className="font-semibold">
+                  课程讲义、像素动画、随堂测验与笔记打卡均可免登录直接在当前浏览器学习保存
+                </strong>
+                。
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-3.5 rounded-xl border border-slate-200/80 bg-[#f8fafc] px-3.5 py-3 text-[12.5px] leading-relaxed text-slate-600">
+            <p>
+              <strong className="font-semibold text-slate-900">AI 1对1 工程导师</strong>{' '}
+              依托后端实时大模型算力，登录后即可免费开启「概念深度讲解 / 实战代码 Review / 架构面试追问」并同步历史记录，且
+              <strong className="font-semibold text-slate-900">
+                登录瞬间会自动将你当前浏览器里的闯关进度合并保存到云端账号
+              </strong>
+              。
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              openLogin(
+                '登录后即可免费使用 AI 1对1 工程导师，并自动同步当前浏览器的学习进度到云端',
+              )
+            }
+            className="mt-5 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#0071e3] px-5 py-2.5 text-[13px] font-semibold text-white shadow-xs transition hover:bg-[#0077ed]"
+          >
+            <Sparkles className="h-4 w-4" />
+            <span>登录解锁 AI 导师并云同步进度</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-[#f8fafc]">

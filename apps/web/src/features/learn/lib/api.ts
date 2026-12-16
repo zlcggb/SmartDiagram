@@ -1,7 +1,11 @@
 import { API_BASE, enterpriseHeaders } from "@/shared/lib/config/enterpriseContext";
+import { readAuthSession } from "@/shared/store/auth";
 import { usePlatformAuth } from "@/shared/store/authStore";
+import { recordLocalQuizSubmission } from "./localLearnProgress";
 import type {
   LearningPathSummary,
+  LocalProgressSyncItem,
+  LocalProgressSyncResponse,
   NodeDetailResponse,
   PathGraphResponse,
   ProgressOverviewResponse,
@@ -14,7 +18,43 @@ import type {
   TutorStreamPayload,
 } from "./types";
 
-async function throwResponseError(response: Response): Promise<never> {
+function getLearnAccessToken(): string | null {
+  return (
+    usePlatformAuth.getState().session?.access_token ??
+    readAuthSession()?.access_token ??
+    null
+  );
+}
+
+/** 判断当前是否存在已登录用户的访问凭证（用于区分云端模式与本地游客模式）。 */
+export function isLearnUserAuthenticated(): boolean {
+  return Boolean(getLearnAccessToken());
+}
+
+function learnHeaders(json = true): {
+  headers: Record<string, string>;
+  authenticated: boolean;
+} {
+  const token = getLearnAccessToken();
+  if (!token) {
+    return {
+      headers: json ? { "Content-Type": "application/json" } : {},
+      authenticated: false,
+    };
+  }
+  return {
+    headers: {
+      ...enterpriseHeaders(json),
+      Authorization: `Bearer ${token}`,
+    },
+    authenticated: true,
+  };
+}
+
+async function throwResponseError(
+  response: Response,
+  wasAuthenticated: boolean,
+): Promise<never> {
   let message = "请求失败";
   const responseText = await response.text();
   try {
@@ -48,9 +88,10 @@ async function throwResponseError(response: Response): Promise<never> {
   }
 
   if (
-    response.status === 401 ||
-    message === "authentication_required" ||
-    message === "Invalid or expired session"
+    wasAuthenticated &&
+    (response.status === 401 ||
+      message === "authentication_required" ||
+      message === "Invalid or expired session")
   ) {
     usePlatformAuth
       .getState()
@@ -61,9 +102,12 @@ async function throwResponseError(response: Response): Promise<never> {
   throw new Error(message);
 }
 
-async function parseResponse<T>(response: Response): Promise<T> {
+async function parseResponse<T>(
+  response: Response,
+  wasAuthenticated: boolean,
+): Promise<T> {
   if (!response.ok) {
-    return throwResponseError(response);
+    return throwResponseError(response, wasAuthenticated);
   }
   if (response.status === 204) {
     return undefined as T;
@@ -76,32 +120,35 @@ async function parseResponse<T>(response: Response): Promise<T> {
 }
 
 export async function fetchLearningPaths(): Promise<LearningPathSummary[]> {
+  const { headers, authenticated } = learnHeaders(false);
   const response = await fetch(`${API_BASE}/api/learn/paths`, {
-    headers: enterpriseHeaders(false),
+    headers,
   });
   const payload = await parseResponse<
     LearningPathSummary[] | { paths?: LearningPathSummary[] }
-  >(response);
+  >(response, authenticated);
   return Array.isArray(payload) ? payload : (payload?.paths ?? []);
 }
 
 export async function fetchLearningPathGraph(pathId: string): Promise<PathGraphResponse> {
+  const { headers, authenticated } = learnHeaders(false);
   const response = await fetch(
     `${API_BASE}/api/learn/paths/${encodeURIComponent(pathId)}`,
-    { headers: enterpriseHeaders(false) },
+    { headers },
   );
-  return parseResponse<PathGraphResponse>(response);
+  return parseResponse<PathGraphResponse>(response, authenticated);
 }
 
 export async function fetchLearningNodeDetail(
   pathId: string,
   nodeId: string,
 ): Promise<NodeDetailResponse> {
+  const { headers, authenticated } = learnHeaders(false);
   const response = await fetch(
     `${API_BASE}/api/learn/paths/${encodeURIComponent(pathId)}/nodes/${encodeURIComponent(nodeId)}`,
-    { headers: enterpriseHeaders(false) },
+    { headers },
   );
-  return parseResponse<NodeDetailResponse>(response);
+  return parseResponse<NodeDetailResponse>(response, authenticated);
 }
 
 export async function updateNodeProgress(
@@ -109,22 +156,24 @@ export async function updateNodeProgress(
   nodeId: string,
   payload: ProgressUpdatePayload,
 ): Promise<ProgressUpdateResponse> {
+  const { headers, authenticated } = learnHeaders();
   const response = await fetch(
     `${API_BASE}/api/learn/paths/${encodeURIComponent(pathId)}/nodes/${encodeURIComponent(nodeId)}/progress`,
     {
       method: "POST",
-      headers: enterpriseHeaders(),
+      headers,
       body: JSON.stringify(payload),
     },
   );
-  return parseResponse<ProgressUpdateResponse>(response);
+  return parseResponse<ProgressUpdateResponse>(response, authenticated);
 }
 
 export async function fetchProgressOverview(): Promise<ProgressOverviewResponse> {
+  const { headers, authenticated } = learnHeaders(false);
   const response = await fetch(`${API_BASE}/api/learn/progress/summary`, {
-    headers: enterpriseHeaders(false),
+    headers,
   });
-  return parseResponse<ProgressOverviewResponse>(response);
+  return parseResponse<ProgressOverviewResponse>(response, authenticated);
 }
 
 export interface StreamNodeTutorHandlers {
@@ -141,18 +190,19 @@ export async function streamNodeTutor(
   payload: TutorStreamPayload,
   handlers: StreamNodeTutorHandlers = {},
 ): Promise<void> {
+  const { headers, authenticated } = learnHeaders();
   const response = await fetch(
     `${API_BASE}/api/learn/paths/${encodeURIComponent(pathId)}/nodes/${encodeURIComponent(nodeId)}/tutor/stream`,
     {
       method: "POST",
-      headers: enterpriseHeaders(),
+      headers,
       body: JSON.stringify(payload),
       signal: handlers.signal,
     },
   );
 
   if (!response.ok || !response.body) {
-    await throwResponseError(response);
+    await throwResponseError(response, authenticated);
   }
 
   const reader = response.body!.getReader();
@@ -214,14 +264,15 @@ export async function clearNodeTutorHistory(
   pathId: string,
   nodeId: string,
 ): Promise<void> {
+  const { headers, authenticated } = learnHeaders(false);
   const response = await fetch(
     `${API_BASE}/api/learn/paths/${encodeURIComponent(pathId)}/nodes/${encodeURIComponent(nodeId)}/tutor/history`,
     {
       method: "DELETE",
-      headers: enterpriseHeaders(false),
+      headers,
     },
   );
-  await parseResponse<unknown>(response);
+  await parseResponse<unknown>(response, authenticated);
 }
 
 export async function generateNodeQuiz(
@@ -229,15 +280,16 @@ export async function generateNodeQuiz(
   nodeId: string,
   payload?: { count?: number; prefer_ai?: boolean },
 ): Promise<QuizGenerateResponse> {
+  const { headers, authenticated } = learnHeaders();
   const response = await fetch(
     `${API_BASE}/api/learn/paths/${encodeURIComponent(pathId)}/nodes/${encodeURIComponent(nodeId)}/quiz/generate`,
     {
       method: "POST",
-      headers: enterpriseHeaders(),
+      headers,
       body: JSON.stringify(payload ?? {}),
     },
   );
-  return parseResponse<QuizGenerateResponse>(response);
+  return parseResponse<QuizGenerateResponse>(response, authenticated);
 }
 
 export async function submitNodeQuiz(
@@ -245,13 +297,35 @@ export async function submitNodeQuiz(
   nodeId: string,
   payload: { attempt_id: string; answers: number[] },
 ): Promise<QuizSubmitResponse> {
+  const { headers, authenticated } = learnHeaders();
   const response = await fetch(
     `${API_BASE}/api/learn/paths/${encodeURIComponent(pathId)}/nodes/${encodeURIComponent(nodeId)}/quiz/submit`,
     {
       method: "POST",
-      headers: enterpriseHeaders(),
+      headers,
       body: JSON.stringify(payload),
     },
   );
-  return parseResponse<QuizSubmitResponse>(response);
+  const result = await parseResponse<QuizSubmitResponse>(response, authenticated);
+  if (!authenticated) {
+    const recorded = recordLocalQuizSubmission(pathId, nodeId, result);
+    return {
+      ...result,
+      progress: recorded.progress,
+    };
+  }
+  return result;
+}
+
+/** 将未登录期间收集的本地学习记录批量合并同步至云端。 */
+export async function syncLocalLearnProgress(
+  items: LocalProgressSyncItem[],
+): Promise<LocalProgressSyncResponse> {
+  const { headers, authenticated } = learnHeaders();
+  const response = await fetch(`${API_BASE}/api/learn/progress/sync`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ items }),
+  });
+  return parseResponse<LocalProgressSyncResponse>(response, authenticated);
 }

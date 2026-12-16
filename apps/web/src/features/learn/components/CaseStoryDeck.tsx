@@ -15,6 +15,8 @@ import type {
   CaseTone,
 } from '../lib/caseMotions/index.ts';
 import type { CaseFrameAspect, CaseStory, CaseStoryFrame } from '../lib/caseStories';
+import { hasPixelScene, PixelDynamicScene } from './pixelScenes';
+import { RoughBracket, RoughStructuredCopy } from './RoughNotePrimitives';
 
 interface CaseStoryDeckProps {
   title: string;
@@ -299,8 +301,28 @@ function computeArrowCurve(
   return { d, x1, y1, x2, y2, midX, midY };
 }
 
-function CaseImage({ src, className }: { src: string; className: string }) {
+function CaseImage({
+  src,
+  className,
+  frameIndex = 0,
+  animate = true,
+}: {
+  src: string;
+  className: string;
+  frameIndex?: number;
+  animate?: boolean;
+}) {
   const [failed, setFailed] = useState(false);
+  if (hasPixelScene(src)) {
+    return (
+      <PixelDynamicScene
+        src={src}
+        frameIndex={frameIndex}
+        animate={animate}
+        className={className}
+      />
+    );
+  }
   if (failed) return null;
 
   return (
@@ -505,7 +527,7 @@ function CaseStageCanvas({
             key={`${src}-${playing ? frameIndex : 'idle'}`}
             className={`learn-case-shot relative h-full w-full ${kbClass}`}
           >
-            <CaseImage key={src} src={src} className="block h-full w-full object-cover" />
+            <CaseImage key={src} src={src} frameIndex={frameIndex} animate className="block h-full w-full object-cover" />
 
             {/* 内层 SVG 特效：紧贴画面真实实体坐标 */}
             <svg
@@ -843,6 +865,16 @@ function CaseStoryPlayer({ story }: { story: CaseStory }) {
   const canNavigate = story.frames.length > 1;
   const PlaybackIcon = playing ? Pause : lastFrame ? RotateCcw : Play;
   const progressPct = playing ? Math.min(1, elapsedMs / duration) : 0;
+  const bracketTone =
+    frame.tone === 'problem' ? 'coral' : frame.tone === 'solution' ? 'mint' : 'sky';
+  const copyTone =
+    frame.tone === 'problem' ? 'bad' : frame.tone === 'solution' ? 'good' : 'info';
+  const noteCardToneClass =
+    frame.tone === 'problem'
+      ? 'border-rose-200/75 bg-rose-50/45'
+      : frame.tone === 'solution'
+        ? 'border-emerald-200/75 bg-emerald-50/40'
+        : 'border-sky-200/75 bg-sky-50/40';
 
   return (
     <article className="learn-motion-stage overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -861,12 +893,12 @@ function CaseStoryPlayer({ story }: { story: CaseStory }) {
           />
         )}
 
-        <div className="flex min-w-0 flex-col gap-3 border-t border-slate-100 bg-[#f8fafc] p-4 @[720px]:border-t-0 @[720px]:border-l @[720px]:p-5">
+        <div className="learn-note-paper flex min-w-0 flex-col gap-3 border-t border-slate-100 bg-[#fffef9] p-4 @[720px]:border-t-0 @[720px]:border-l @[720px]:p-5">
           <h3 className="text-[15px] leading-snug font-semibold text-slate-900">{story.title}</h3>
           <div
             key={`caption-${frameIndex}`}
             aria-live={playing ? 'off' : 'polite'}
-            className="learn-case-caption-enter space-y-1.5"
+            className="learn-case-caption-enter space-y-2"
           >
             <div className="flex flex-wrap items-center gap-2">
               <p className={'text-[12px] font-semibold ' + CAPTION_TONES[frame.tone ?? 'neutral']}>
@@ -874,7 +906,14 @@ function CaseStoryPlayer({ story }: { story: CaseStory }) {
               </p>
               <MotionBadge badge={frame.motion?.badge} tone={frame.tone} className="text-[10.5px]" />
             </div>
-            <p className="text-[13px] leading-relaxed break-words text-slate-700">{frame.text}</p>
+            <div
+              className={`flex items-stretch gap-2 rounded-xl border px-3 py-2.5 text-[13px] leading-relaxed text-slate-700 ${noteCardToneClass}`}
+            >
+              <RoughBracket tone={bracketTone} />
+              <div className="min-w-0 flex-1">
+                <RoughStructuredCopy text={frame.text} tone={copyTone} compact />
+              </div>
+            </div>
           </div>
           {story.source && (
             <a
@@ -993,7 +1032,7 @@ function CaseStoryPlayer({ story }: { story: CaseStory }) {
               isModal
             />
 
-            <div className="space-y-3 border-t border-slate-100 bg-[#f8fafc] px-5 py-4">
+            <div className="learn-note-paper space-y-3 border-t border-slate-100 bg-[#fffef9] px-5 py-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className={'text-[12.5px] font-semibold ' + CAPTION_TONES[frame.tone ?? 'neutral']}>
@@ -1034,7 +1073,14 @@ function CaseStoryPlayer({ story }: { story: CaseStory }) {
                 )}
               </div>
 
-              <p className="text-[13.5px] leading-relaxed text-slate-700">{frame.text}</p>
+              <div
+                className={`flex items-stretch gap-2.5 rounded-xl border px-3.5 py-2.5 text-[13.5px] leading-relaxed text-slate-700 ${noteCardToneClass}`}
+              >
+                <RoughBracket tone={bracketTone} />
+                <div className="min-w-0 flex-1">
+                  <RoughStructuredCopy text={frame.text} tone={copyTone} compact />
+                </div>
+              </div>
 
               {canNavigate && (
                 <div className="flex flex-wrap gap-1.5 pt-1">
@@ -1089,7 +1135,7 @@ export function CaseStoryDeck({ title, stories }: CaseStoryDeckProps) {
               >
                 {story.cover && (
                   <span className="aspect-[3/2] w-[60px] shrink-0 overflow-hidden rounded bg-slate-100">
-                    <CaseImage key={story.cover} src={story.cover} className="h-full w-full object-cover" />
+                    <CaseImage key={story.cover} src={story.cover} animate={false} className="h-full w-full object-cover" />
                   </span>
                 )}
                 <span className="min-w-0 break-words">{story.title}</span>

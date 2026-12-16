@@ -20,6 +20,8 @@ import type {
   VisualStoryFrame,
   VisualStoryPin,
 } from '../lib/types';
+import { hasPixelScene, PixelDynamicScene } from './pixelScenes';
+import { RoughBracket, RoughInlineText, RoughStructuredCopy } from './RoughNotePrimitives';
 
 const MIN_FRAME_DURATION_MS = 5200;
 const TICK_INTERVAL_MS = 100;
@@ -187,7 +189,7 @@ function StoryDialogueBar({
       </div>
 
       <p className={`min-w-0 flex-1 font-medium text-slate-800 ${compact ? 'text-[12.5px]' : 'text-[13.5px]'}`}>
-        “{bubble.text}”
+        “<RoughInlineText text={bubble.text} defaultTone={isBad ? 'coral' : isGood ? 'mint' : 'yellow'} />”
       </p>
     </div>
   );
@@ -198,6 +200,7 @@ interface StoryStageCanvasProps {
   alt: string;
   pins: VisualStoryPin[];
   currentFrame: VisualStoryFrame | null;
+  frameIndex?: number;
   animate: boolean;
   isLargeModal?: boolean;
   onImageError: () => void;
@@ -209,6 +212,7 @@ function StoryStageCanvas({
   alt,
   pins,
   currentFrame,
+  frameIndex = 0,
   animate,
   isLargeModal = false,
   onImageError,
@@ -237,13 +241,22 @@ function StoryStageCanvas({
           transform: computeCameraTransform(currentFrame?.camera),
         }}
       >
-        <img
-          src={src}
-          alt={alt}
-          onError={onImageError}
-          draggable={false}
-          className="block h-full w-full object-cover"
-        />
+        {hasPixelScene(src) ? (
+          <PixelDynamicScene
+            src={src}
+            frameIndex={frameIndex}
+            animate={animate}
+            className="block h-full w-full"
+          />
+        ) : (
+          <img
+            src={src}
+            alt={alt}
+            onError={onImageError}
+            draggable={false}
+            className="block h-full w-full object-cover"
+          />
+        )}
 
         {/* 动态 SVG 特效舞台（1000 × 558 严格对齐 1400 × 781） */}
         <svg
@@ -713,6 +726,7 @@ export function StoryIllustrationCard({ illustration }: StoryIllustrationCardPro
             alt={illustration.alt || '课程科普场景图解'}
             pins={pins}
             currentFrame={currentFrame}
+            frameIndex={safeFrameIdx}
             animate={animate}
             onImageError={() => setImageError(true)}
             onSelectPin={handleSelectPin}
@@ -782,9 +796,12 @@ export function StoryIllustrationCard({ illustration }: StoryIllustrationCardPro
             {/* 角色开口台词 + 故事旁白字幕 */}
             <div className="space-y-2">
               <StoryDialogueBar frame={currentFrame} compact />
-              <p className="rounded-xl border border-slate-200/70 bg-slate-50/70 px-3.5 py-2.5 text-[13.5px] leading-relaxed text-slate-800">
-                {currentFrame.narration}
-              </p>
+              <div className="learn-note-paper flex items-stretch gap-2 rounded-xl border border-slate-200/80 bg-[#fffef9] px-3.5 py-2.5 text-[13.5px] leading-relaxed text-slate-800">
+                <RoughBracket tone="yellow" />
+                <p className="min-w-0 flex-1">
+                  <RoughInlineText text={currentFrame.narration} defaultTone="yellow" />
+                </p>
+              </div>
             </div>
 
             {/* 分幕快捷章节条 */}
@@ -817,7 +834,9 @@ export function StoryIllustrationCard({ illustration }: StoryIllustrationCardPro
         /* 仅静态图片或旧 highlights 降级视图 */
         <div className="space-y-2.5 px-4 py-3.5">
           {illustration.caption && (
-            <p className="text-[13.5px] leading-relaxed text-slate-700">{illustration.caption}</p>
+            <p className="text-[13.5px] leading-relaxed text-slate-700">
+              <RoughInlineText text={illustration.caption} defaultTone="yellow" />
+            </p>
           )}
 
           {legacyHighlights.length > 0 && (
@@ -877,6 +896,7 @@ export function StoryIllustrationCard({ illustration }: StoryIllustrationCardPro
                   alt={illustration.alt || '课程科普场景图解'}
                   pins={pins}
                   currentFrame={currentFrame}
+                  frameIndex={safeFrameIdx}
                   animate={animate}
                   isLargeModal
                   onImageError={() => setImageError(true)}
@@ -934,8 +954,8 @@ export function StoryIllustrationCard({ illustration }: StoryIllustrationCardPro
 
                     <StoryDialogueBar frame={currentFrame} />
 
-                    <p className="text-[14px] leading-relaxed text-slate-800">
-                      {currentFrame.narration}
+                    <p className="learn-note-paper rounded-xl border border-slate-200/75 bg-[#fffef9] px-3.5 py-2.5 text-[14px] leading-relaxed text-slate-800">
+                      <RoughInlineText text={currentFrame.narration} defaultTone="yellow" />
                     </p>
                   </div>
                 ) : (
@@ -1011,35 +1031,35 @@ export function PlainGlossarySection({ items }: PlainGlossarySectionProps) {
               className={`flex w-full cursor-pointer flex-col justify-between rounded-xl border p-3.5 text-left transition-all duration-300 ${
                 isMasked
                   ? 'border-dashed border-[#0071e3]/35 bg-[#f4f9ff]/60 hover:border-[#0071e3] hover:bg-[#f4f9ff]'
-                  : 'border-slate-200/80 bg-slate-50/70 hover:border-slate-300/90 hover:bg-white'
+                  : 'learn-note-paper border-slate-200/80 bg-[#fffef9] hover:border-slate-300/90 hover:shadow-xs'
               }`}
             >
-              <div className="w-full">
-                <div className="flex items-center justify-between gap-2">
+              <span className="block w-full">
+                <span className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center rounded-md bg-[#0071e3]/10 px-2 py-0.5 text-[12px] font-semibold text-[#0071e3]">
                     {item.term}
                   </span>
                   <span className="text-[11px] font-medium text-slate-400">
                     {isMasked ? '点击翻面看人话' : '点击盖住'}
                   </span>
-                </div>
+                </span>
 
                 {isMasked ? (
-                  <p className="mt-3 text-[13px] font-medium text-[#0071e3]">
+                  <span className="mt-3 block text-[13px] font-medium text-[#0071e3]">
                     🤔 先想一想它用大白话怎么说？点我揭晓答案…
-                  </p>
+                  </span>
                 ) : (
-                  <p className="learn-deck-card-enter mt-2 text-[13.5px] font-medium leading-relaxed text-slate-800">
-                    {item.plain}
-                  </p>
+                  <span className="learn-deck-card-enter mt-2.5 block text-[13.5px] font-medium leading-relaxed text-slate-800">
+                    <RoughStructuredCopy text={item.plain} tone="info" compact />
+                  </span>
                 )}
-              </div>
+              </span>
 
               {!isMasked && item.analogy && (
-                <p className="learn-deck-card-enter mt-2.5 w-full border-t border-slate-200/60 pt-2 text-[12px] leading-relaxed text-slate-500">
-                  <span className="font-medium text-slate-600">好比：</span>
-                  {item.analogy}
-                </p>
+                <span className="learn-deck-card-enter mt-2.5 block w-full rounded-lg border border-dashed border-amber-200/90 bg-amber-50/55 px-2.5 py-1.5 text-[12px] leading-relaxed text-slate-700">
+                  <span className="font-semibold text-amber-900">💡 好比：</span>
+                  <RoughInlineText text={item.analogy} defaultTone="yellow" />
+                </span>
               )}
             </button>
           );

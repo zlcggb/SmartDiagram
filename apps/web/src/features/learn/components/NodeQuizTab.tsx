@@ -10,6 +10,7 @@ import {
   Sparkles,
   XCircle,
 } from 'lucide-react';
+import { usePlatformAuth } from '@/shared/store/authStore';
 import { generateNodeQuiz, submitNodeQuiz } from '../lib/api';
 import type {
   LearningNodeDetail,
@@ -42,6 +43,9 @@ export function NodeQuizTab({
   onSaveProgress,
   onRefreshNode,
 }: NodeQuizTabProps) {
+  const isAuthenticated = usePlatformAuth((s) => Boolean(s.session));
+  const openLogin = usePlatformAuth((s) => s.openLogin);
+
   const [quizData, setQuizData] = useState<QuizGenerateResponse | null>(null);
   const [selectedAnswers, setSelectedAnswers] = useState<Record<number, number>>({});
   const [submitResult, setSubmitResult] = useState<QuizSubmitResponse | null>(null);
@@ -67,7 +71,10 @@ export function NodeQuizTab({
     setSelectedAnswers({});
 
     try {
-      const res = await generateNodeQuiz(pathId, node.id, { count: 3, prefer_ai: true });
+      const res = await generateNodeQuiz(pathId, node.id, {
+        count: 3,
+        prefer_ai: isAuthenticated,
+      });
       if (requestEpochRef.current !== epoch) return;
       setQuizData(res);
     } catch (err: unknown) {
@@ -179,6 +186,23 @@ export function NodeQuizTab({
             </strong>
           </span>
         </div>
+
+        {!isAuthenticated && (
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white/85 px-3 py-2 text-[11.5px] leading-relaxed text-slate-600">
+            <span>当前使用「本地浏览器保存成绩 + 内置精选实战题」</span>
+            <button
+              type="button"
+              onClick={() =>
+                openLogin(
+                  '登录后可解锁 AI 实时变式出题，并自动将当前浏览器的测验成绩与闯关进度同步到云端',
+                )
+              }
+              className="cursor-pointer text-left font-medium text-[#0071e3] underline-offset-2 transition hover:text-[#005bb5] hover:underline"
+            >
+              登录解锁 AI 动态变式出题与云端同步
+            </button>
+          </div>
+        )}
       </div>
 
       {errorMsg && (
