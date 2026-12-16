@@ -638,7 +638,7 @@ function HelpWindow({
     { keys: "⌘ 2", label: "切换到 AI 招聘" },
     { keys: "⌘ 3", label: "切换到 PPT 制作" },
     { keys: "⌘ 4", label: "切换到视频学习" },
-    { keys: "⌘ 5", label: "切换到 AI 学习路径" },
+    { keys: "⌘ 5", label: "切换到学习中心" },
     ...(area === "diagram" ? [
       { keys: "⌘ N", label: "新建绘图会话" },
       { keys: "⌘ O", label: "打开绘图历史" }

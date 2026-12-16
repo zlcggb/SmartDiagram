@@ -168,5 +168,12 @@ class Settings:
     LANGCHAIN_TRACING_V2: str = os.getenv("LANGCHAIN_TRACING_V2", "false")
     LANGCHAIN_API_KEY: str = os.getenv("LANGCHAIN_API_KEY", "")
 
+    # AI Learning Radar 2.0 (live collection, image generation & daily scheduler)
+    LEARN_RADAR_IMAGE_MODEL: str = os.getenv("LEARN_RADAR_IMAGE_MODEL", "gpt-image-2.6-flare")
+    LEARN_RADAR_AUTO_GENERATE_ENABLED: bool = os.getenv("LEARN_RADAR_AUTO_GENERATE_ENABLED", "true").lower() == "true"
+    LEARN_RADAR_DAILY_HOUR: int = int(os.getenv("LEARN_RADAR_DAILY_HOUR", "9"))
+    LEARN_RADAR_LOCAL_OPEN_GENERATE: bool = os.getenv("LEARN_RADAR_LOCAL_OPEN_GENERATE", "true").lower() == "true"
+    GITHUB_TOKEN: str = os.getenv("GITHUB_TOKEN", "").strip()
+
 
 settings = Settings()

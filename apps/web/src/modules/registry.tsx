@@ -92,12 +92,17 @@ export const moduleRegistry: ModuleRegistration[] = [
   },
   {
     path: '/learn',
-    navLabel: 'AI 学习路径',
-    title: 'AI 学习路径',
-    tagline: '系统化前沿 AI 工程与 React / Python 全栈路线图',
+    navLabel: '学习中心',
+    title: '学习中心',
+    tagline: 'AI 学习路径图谱 · 开源项目日报 · 团队项目分享',
     description:
-      '独立业务模块：以交互式知识图谱串联 AI 工程、React 架构与 Python 后端核心节点，融合流式 AI 导师伴学、实战任务与智能测验闭环。',
-    highlights: ['可视化学习路径图谱', 'AI 导师实时伴学答疑', '实战任务与智能测验闭环'],
+      '独立业务模块：汇集交互式 AI 学习路径图谱与 AI 导师伴学、每日 AI 开源项目精选与结构化分享图，以及团队项目分享墙与同款模板复用。',
+    highlights: [
+      '交互式 AI 学习路径图谱',
+      'AI 开源项目日报与分享图',
+      '团队项目分享墙与同款模板',
+      'AI 导师伴学与智能测验闭环',
+    ],
     icon: GraduationCap,
     accent: {
       gradientFrom: '#6366f1',

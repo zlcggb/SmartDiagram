@@ -33,6 +33,7 @@ import { moduleRegistry } from "@/modules/registry";
 import { usePlatformAuth } from '@/shared/store/authStore';
 import { isPlatformAdminSession } from '@/shared/lib/config/auth';
 import { resolveModuleRoute, useDesktopStore } from '@/shared/store/desktopStore';
+import { ProjectRadarWidget } from "./ProjectRadarWidget";
 
 const WEEKDAY_NAMES = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 const CALENDAR_WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
@@ -453,6 +454,7 @@ export default function HomePage() {
         <aside className="mac-desktop-widgets" aria-label="桌面小组件">
           <div className="mac-desktop-widgets__row"><ClockWidget /><CalendarWidget /></div>
           <AccountWidget recentCount={shortcuts.length} />
+          <ProjectRadarWidget />
         </aside>
       ) : null}
 

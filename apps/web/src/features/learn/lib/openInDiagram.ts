@@ -55,3 +55,63 @@ export function openDiagramFromLearnTutor(
 
   navigate('/diagram');
 }
+
+export interface OpenInfographicInDiagramPayload {
+  code: string;
+  title: string;
+  sourceLabel: string;
+  summaryNote?: string;
+}
+
+/**
+ * 将 AI 开源日报或团队项目分享编译后的 AntV Infographic DSL 移交至 `/diagram` 画布进行编辑与高清导出。
+ */
+export function openInfographicInDiagram(
+  navigate: NavigateFunction,
+  payload: OpenInfographicInDiagramPayload,
+): void {
+  const code = (payload.code || '').trim();
+  if (!code) return;
+
+  const title = payload.title.trim() || '信息图';
+  const sourceLabel = payload.sourceLabel.trim() || '学习中心开源雷达';
+  const concept = `来自${sourceLabel}《${title}》`;
+
+  const store = useChatStore.getState();
+  store.clearMessages();
+  store.clearPendingElements();
+  store.clearInputImages();
+  store.setSelectedNode(null);
+  store.setCanvasDiagramId(null);
+  store.setCanvasDiagramVersionId(null);
+  store.setIsStreaming(false);
+  store.setStreamStartTime(null);
+  store.setStreamingCode('');
+  store.setCanvasEngine('infographic');
+  store.setCanvasTask('infographic');
+  store.setCurrentEngine('infographic');
+  store.setCurrentTask('infographic');
+  store.setDesignConcept(concept);
+  store.setCanvasCode(code);
+  store.setCanvasPhase('done');
+  store.setMobileActivePanel('canvas');
+  store.requestCanvasRenderRetry();
+  store.addMessage({
+    id: `a_radar_infographic_${Date.now()}`,
+    role: 'assistant',
+    content: [
+      `已从${sourceLabel}导入信息图「${title}」。`,
+      payload.summaryNote?.trim() ? payload.summaryNote.trim() : '',
+      '你可以直接在右侧画布缩放预览、继续对话修改文案或模板样式，并导出高清 PNG / 矢量 SVG。',
+    ]
+      .filter(Boolean)
+      .join(' '),
+    taskType: 'infographic',
+    engineType: 'infographic',
+    designConcept: concept,
+    code,
+    timestamp: Date.now(),
+  });
+
+  navigate('/diagram');
+}

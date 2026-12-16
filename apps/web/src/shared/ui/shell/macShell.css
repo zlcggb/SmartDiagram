@@ -2278,12 +2278,25 @@
 
 .mac-desktop-widgets {
   position: absolute;
-  top: 52px;
-  left: 26px;
+  top: 44px;
+  left: 14px;
   z-index: 2;
   display: grid;
-  width: 344px;
+  width: 368px;
+  max-height: calc(100vh - 140px);
+  max-height: calc(100dvh - 140px);
+  padding: 8px 12px 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  scrollbar-width: none;
   gap: 12px;
+}
+
+@supports not (scrollbar-width: none) {
+  .mac-desktop-widgets::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 .mac-desktop-widgets__row {
@@ -2490,6 +2503,322 @@
 .mac-desktop-account__actions button:hover { color: #006cd8; background: rgba(0, 122, 255, 0.1); }
 .mac-desktop-widget--account > button svg,
 .mac-desktop-account__actions button svg { width: 12px; height: 12px; }
+
+.mac-desktop-widget--radar {
+  padding: 14px 15px;
+  border-radius: 22px;
+  background:
+    radial-gradient(circle at 92% 8%, rgba(99, 102, 241, 0.13), transparent 36%),
+    linear-gradient(145deg, rgba(255, 255, 255, 0.9), rgba(226, 241, 248, 0.78));
+}
+
+.mac-desktop-radar__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.mac-desktop-radar__title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.mac-desktop-radar__badge-icon {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 7px;
+  color: #fff;
+  background: linear-gradient(145deg, #6366f1, #22a8e6);
+  box-shadow: 0 4px 10px rgba(67, 97, 238, 0.25);
+}
+
+.mac-desktop-radar__badge-icon svg {
+  width: 12px;
+  height: 12px;
+}
+
+.mac-desktop-radar__title > strong {
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 660;
+  letter-spacing: -0.015em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mac-desktop-radar__issue {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border: 1px solid rgba(54, 86, 110, 0.14);
+  border-radius: 999px;
+  color: var(--mac-text-secondary);
+  background: rgba(255, 255, 255, 0.72);
+  font-size: 9.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.mac-desktop-radar__quick-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 5px;
+}
+
+.mac-desktop-radar__pill {
+  display: inline-flex;
+  min-height: 24px;
+  align-items: center;
+  gap: 3px;
+  padding: 0 8px;
+  border: 1px solid rgba(54, 86, 110, 0.14);
+  border-radius: 999px;
+  color: rgba(24, 47, 65, 0.86);
+  background: rgba(255, 255, 255, 0.68);
+  font-size: 10px;
+  font-weight: 620;
+  text-decoration: none;
+  transition: color 150ms ease, background 150ms ease, border-color 150ms ease;
+}
+
+.mac-desktop-radar__pill svg {
+  width: 11px;
+  height: 11px;
+}
+
+.mac-desktop-radar__pill--primary {
+  border-color: rgba(0, 122, 255, 0.22);
+  color: #0066d6;
+  background: rgba(0, 122, 255, 0.09);
+}
+
+.mac-desktop-radar__pill:hover,
+.mac-desktop-radar__pill:focus-visible {
+  border-color: rgba(0, 122, 255, 0.34);
+  color: #006cd8;
+  background: rgba(0, 122, 255, 0.14);
+  outline: none;
+}
+
+.mac-desktop-radar__pill:focus-visible {
+  box-shadow: 0 0 0 2px rgba(86, 177, 255, 0.85);
+}
+
+.mac-desktop-radar__body {
+  display: grid;
+  gap: 9px;
+}
+
+.mac-desktop-radar__section {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.mac-desktop-radar__section-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--mac-text-tertiary);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.mac-desktop-radar__section-label svg {
+  width: 11px;
+  height: 11px;
+  color: #3b82f6;
+}
+
+.mac-desktop-radar__pick,
+.mac-desktop-radar__share,
+.mac-desktop-radar__empty-hint,
+.mac-desktop-radar__fallback-card {
+  display: grid;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid rgba(51, 82, 105, 0.1);
+  border-radius: 13px;
+  color: var(--mac-text);
+  background: rgba(255, 255, 255, 0.62);
+  text-decoration: none;
+  transition: transform 140ms var(--mac-ease), border-color 140ms ease, background 140ms ease;
+}
+
+.mac-desktop-radar__pick {
+  gap: 3px;
+  background:
+    radial-gradient(circle at 96% 8%, rgba(99, 102, 241, 0.1), transparent 44%),
+    rgba(255, 255, 255, 0.66);
+}
+
+.mac-desktop-radar__shares {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.mac-desktop-radar__share {
+  gap: 2px;
+  padding: 7px 10px;
+}
+
+.mac-desktop-radar__pick:hover,
+.mac-desktop-radar__pick:focus-visible,
+.mac-desktop-radar__share:hover,
+.mac-desktop-radar__share:focus-visible,
+.mac-desktop-radar__empty-hint:hover,
+.mac-desktop-radar__empty-hint:focus-visible,
+.mac-desktop-radar__fallback-card:hover,
+.mac-desktop-radar__fallback-card:focus-visible {
+  border-color: rgba(0, 122, 255, 0.28);
+  background: rgba(255, 255, 255, 0.88);
+  outline: none;
+  transform: translateY(-1px);
+}
+
+.mac-desktop-radar__pick:focus-visible,
+.mac-desktop-radar__share:focus-visible,
+.mac-desktop-radar__empty-hint:focus-visible,
+.mac-desktop-radar__fallback-card:focus-visible {
+  box-shadow: 0 0 0 2px rgba(86, 177, 255, 0.85);
+}
+
+.mac-desktop-radar__pick-top,
+.mac-desktop-radar__share-top {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.mac-desktop-radar__pick-top > strong {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 11.5px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mac-desktop-radar__delta {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: #0369a1;
+  background: rgba(14, 165, 233, 0.13);
+  font-size: 9px;
+  font-weight: 680;
+  font-variant-numeric: tabular-nums;
+}
+
+.mac-desktop-radar__pick > p {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--mac-text-secondary);
+  font-size: 10px;
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.mac-desktop-radar__share-top > strong {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 620;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mac-desktop-radar__author {
+  max-width: 84px;
+  flex-shrink: 0;
+  overflow: hidden;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--mac-text-secondary);
+  background: rgba(54, 86, 110, 0.08);
+  font-size: 9px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mac-desktop-radar__share > p {
+  margin: 0;
+  overflow: hidden;
+  color: var(--mac-text-secondary);
+  font-size: 9.8px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mac-desktop-radar__empty-hint,
+.mac-desktop-radar__fallback-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: rgba(24, 47, 65, 0.86);
+}
+
+.mac-desktop-radar__empty-hint svg,
+.mac-desktop-radar__fallback-card svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  color: var(--mac-text-tertiary);
+}
+
+.mac-desktop-radar__fallback {
+  display: grid;
+  gap: 8px;
+}
+
+.mac-desktop-radar__fallback-copy {
+  margin: 0;
+  color: var(--mac-text-secondary);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.mac-desktop-radar__fallback-links {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.mac-desktop-radar__skeleton {
+  display: grid;
+  gap: 7px;
+}
+
+.mac-desktop-radar__skeleton-block,
+.mac-desktop-radar__skeleton-line {
+  border-radius: 11px;
+  background: linear-gradient(100deg, rgba(255, 255, 255, 0.45) 30%, rgba(255, 255, 255, 0.86) 48%, rgba(255, 255, 255, 0.45) 66%);
+  background-size: 260% 100%;
+  animation: mac-desktop-skeleton 1.25s ease-in-out infinite;
+}
+
+.mac-desktop-radar__skeleton-block { height: 50px; }
+.mac-desktop-radar__skeleton-line { height: 34px; }
+.mac-desktop-radar__skeleton-line.is-short { width: 84%; }
 
 .mac-desktop-workspace {
   position: absolute;
@@ -2791,7 +3120,16 @@
 
 @media (max-width: 900px) {
   .mac-desktop { overflow: auto; }
-  .mac-desktop-widgets { position: relative; top: auto; left: auto; margin: 18px 112px 0 18px; }
+  .mac-desktop-widgets {
+    position: relative;
+    top: auto;
+    left: auto;
+    width: 344px;
+    max-height: none;
+    overflow: visible;
+    padding: 0;
+    margin: 18px 112px 0 18px;
+  }
   .mac-desktop-workspace {
     position: relative;
     top: auto;
@@ -2995,6 +3333,9 @@
   .mac-desktop-widget--clock p { margin-top: clamp(13px, 4vw, 20px); }
   .mac-desktop-widget--account { width: 100%; min-height: 124px; padding: 15px; }
   .mac-desktop-widget--account > button { min-height: 40px; padding: 0 13px; }
+  .mac-desktop-widget--radar { width: 100%; padding: 14px; border-radius: 20px; }
+  .mac-desktop-radar__pill { min-height: 30px; padding: 0 10px; font-size: 11px; }
+  .mac-desktop-radar__fallback-links { grid-template-columns: 1fr; }
 
   .mac-desktop-workspace {
     margin: 10px var(--mac-mobile-gutter) calc(92px + env(safe-area-inset-bottom));
@@ -3129,6 +3470,13 @@
   .mac-desktop-shortcut,
   .mac-recents-loading i,
   .mac-desktop-shortcuts--loading i,
+  .mac-desktop-radar__skeleton-block,
+  .mac-desktop-radar__skeleton-line,
+  .mac-desktop-radar__pick,
+  .mac-desktop-radar__share,
+  .mac-desktop-radar__pill,
+  .mac-desktop-radar__empty-hint,
+  .mac-desktop-radar__fallback-card,
   .mac-spin,
   .is-spinning {
     animation: none !important;
@@ -3179,10 +3527,17 @@ body.has-ppt-focus-mode .mac-dock {
   display: none !important;
 }
 
-/* 视频学习模块移动端采用专属 iOS 底部 Tab Bar，隐藏桌面悬浮 Dock 避免遮挡 */
+/* 视频学习与学习中心模块移动端隐藏桌面悬浮 Dock，避免底部导航与内容被遮挡 */
 @media (max-width: 1023px) {
   .mac-app-shell[data-area='video'] .mac-dock,
   .mac-app-shell[data-area='video'] .mac-dock-peek {
+    display: none !important;
+  }
+
+  .mac-app-shell[data-area='learn'] .mac-dock,
+  .mac-app-shell[data-area='learn'] .mac-dock-peek,
+  .mac-app-shell[data-area='learn'] .mac-dock-stage,
+  .mac-app-shell[data-area='learn'] .mac-dock-reveal-zone {
     display: none !important;
   }
 }

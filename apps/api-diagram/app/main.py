@@ -13,6 +13,7 @@ from app.api.routes_diagrams import router as diagrams_router
 from app.api.routes_exports import router as exports_router
 from app.api.routes_knowledge import router as knowledge_router
 from app.api.routes_learn import router as learn_router
+from app.api.routes_learn_radar import router as learn_radar_router
 from app.api.routes_models import router as models_router
 from app.api.routes_preferences import router as preferences_router
 from app.api.routes_platform_admin import router as platform_admin_router
@@ -49,6 +50,7 @@ app.include_router(pricing_router, prefix=settings.API_PREFIX)
 app.include_router(recruit_router, prefix=settings.API_PREFIX)
 app.include_router(talent_router, prefix=settings.API_PREFIX)
 app.include_router(learn_router, prefix=settings.API_PREFIX)
+app.include_router(learn_radar_router, prefix=settings.API_PREFIX)
 app.include_router(models_router, prefix=settings.API_PREFIX)
 
 
@@ -78,6 +80,7 @@ async def on_startup():
             run_usage_rollup_startup_refresh,
             start_usage_rollup_scheduler,
         )
+        from app.services.learn_radar_scheduler import start_learn_radar_scheduler
 
         migration_summary = await run_guest_identity_startup_migration_safe()
         if migration_summary:
@@ -105,13 +108,16 @@ async def on_startup():
                 f"rollups={startup_summary.get('rollup_count')}"
             )
         start_usage_rollup_scheduler()
+        start_learn_radar_scheduler()
 
 
 @app.on_event("shutdown")
 async def on_shutdown():
     from app.services.html_pdf_service import shutdown_pdf_renderer
+    from app.services.learn_radar_scheduler import stop_learn_radar_scheduler
     from app.services.usage_rollup_scheduler import stop_usage_rollup_scheduler
 
+    await stop_learn_radar_scheduler()
     await stop_usage_rollup_scheduler()
     await shutdown_pdf_renderer()
 

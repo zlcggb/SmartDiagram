@@ -56,13 +56,14 @@ export interface ShellMenuState {
   canvasMode?: "light" | "dark";
 }
 
-export type SpotlightResultKind = "app" | "ppt" | "diagram" | "conversation" | "login";
+export type SpotlightResultKind = "app" | "shortcut" | "ppt" | "diagram" | "conversation" | "login";
 
 export interface SpotlightResult {
   id: string;
   kind: SpotlightResultKind;
   title: string;
   subtitle: string;
+  keywords?: string[];
   href?: string;
   updatedAt?: string;
 }
@@ -139,7 +140,7 @@ function goMenu(context: ShellContext): ShellMenu {
         disabled: context.area === "video"
       },
       {
-        ...navigateItem("go-learn", "AI 学习路径", "/learn"),
+        ...navigateItem("go-learn", "学习中心", "/learn"),
         disabled: context.area === "learn"
       }
     ]
@@ -378,7 +379,7 @@ export function parseShellContext(pathname: string): ShellContext {
   if (normalizedPathname === "/learn" || normalizedPathname.startsWith("/learn/")) {
     return {
       area: "learn",
-      appName: "AI 学习路径",
+      appName: "学习中心",
       projectId: null,
       pathname: normalizedPathname
     };
@@ -482,7 +483,10 @@ export function buildCalendarCells(date: Date): Array<number | null> {
 
 function includesSpotlightQuery(result: SpotlightResult, query: string): boolean {
   if (!query) return true;
-  return (result.title + " " + result.subtitle).toLocaleLowerCase().includes(query);
+  const searchable = [result.title, result.subtitle, ...(result.keywords ?? [])]
+    .join(" ")
+    .toLocaleLowerCase();
+  return searchable.includes(query);
 }
 
 function historyHref(title: string, mode?: "conversations"): string {
@@ -522,9 +526,26 @@ export function buildSpotlightResults(
     {
       id: "app-learn",
       kind: "app",
-      title: "AI 学习路径",
-      subtitle: "系统化前沿 AI 工程与 React / Python 全栈路线图",
+      title: "学习中心",
+      subtitle: "AI 学习路径图谱、开源精选与团队知识工作台",
+      keywords: ["AI 学习路径", "学习路径", "路线图", "知识图谱", "AI 导师"],
       href: "/learn"
+    },
+    {
+      id: "learn-daily",
+      kind: "shortcut",
+      title: "AI 开源项目日报",
+      subtitle: "学习中心 · 每日 GitHub 热门项目精选与技术拆解",
+      keywords: ["项目日报", "开源日报", "项目精选", "信息图", "GitHub", "daily"],
+      href: "/learn/daily"
+    },
+    {
+      id: "learn-shares",
+      kind: "shortcut",
+      title: "团队项目分享",
+      subtitle: "学习中心 · 团队精选项目分享墙与同款模板复用",
+      keywords: ["项目分享", "分享墙", "同款模板", "推荐项目", "shares"],
+      href: "/learn/shares"
     }
   ];
 
