@@ -570,7 +570,7 @@
 
 .learn-shell .learn-story-beam-line {
   stroke-dasharray: 10 7;
-  animation: learn-beam-dash 0.95s linear infinite;
+  animation: learn-beam-dash 2.2s linear infinite;
 }
 
 .learn-shell .learn-story-bubble-enter {
@@ -578,18 +578,7 @@
 }
 
 .learn-shell .learn-story-pulse {
-  animation: learn-story-pulse 1.6s ease-in-out infinite;
-}
-
-@keyframes learn-story-ripple {
-  0% {
-    transform: scale(0.75);
-    opacity: 0.72;
-  }
-  100% {
-    transform: scale(2.35);
-    opacity: 0;
-  }
+  animation: none;
 }
 
 .learn-shell .learn-story-camera {
@@ -602,9 +591,7 @@
 }
 
 .learn-shell .learn-story-ripple {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: learn-story-ripple 1.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  animation: none;
 }
 
 @keyframes learn-case-shot-enter {

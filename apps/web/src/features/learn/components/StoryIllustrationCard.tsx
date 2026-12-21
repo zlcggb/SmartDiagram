@@ -20,7 +20,6 @@ import type {
   VisualStoryFrame,
   VisualStoryPin,
 } from '../lib/types';
-import { hasPixelScene, PixelDynamicScene } from './pixelScenes';
 import { RoughBracket, RoughInlineText, RoughStructuredCopy } from './RoughNotePrimitives';
 
 const MIN_FRAME_DURATION_MS = 5200;
@@ -120,16 +119,17 @@ function computeBeamCurve(beam: VisualStoryBeam) {
   return { d, x1, y1, x2, y2, midX, midY };
 }
 
-function getPinTransform(x: number): string {
-  if (x <= 24) return 'translate(-18%, -50%)';
-  if (x >= 76) return 'translate(-82%, -50%)';
-  return 'translate(-50%, -50%)';
+interface StoryCameraResolved {
+  s: number;
+  tx: number;
+  ty: number;
+  transform: string;
 }
 
-function computeCameraTransform(camera?: VisualStoryFrame['camera']): string {
+function resolveStoryCamera(camera?: VisualStoryFrame['camera']): StoryCameraResolved {
   const s = Math.max(1, camera?.scale ?? 1);
   if (s <= 1.001) {
-    return 'translate3d(0%, 0%, 0) scale(1)';
+    return { s: 1, tx: 0, ty: 0, transform: 'translate3d(0%, 0%, 0) scale(1)' };
   }
   const ox = camera?.originX ?? 50;
   const oy = camera?.originY ?? 50;
@@ -138,7 +138,33 @@ function computeCameraTransform(camera?: VisualStoryFrame['camera']): string {
   const rawTy = (50 - oy) * (s - 1) * 1.35;
   const tx = Math.max(-maxShift, Math.min(maxShift, rawTx));
   const ty = Math.max(-maxShift, Math.min(maxShift, rawTy));
-  return `translate3d(${tx.toFixed(2)}%, ${ty.toFixed(2)}%, 0) scale(${s.toFixed(3)})`;
+  return {
+    s,
+    tx,
+    ty,
+    transform: `translate3d(${tx.toFixed(2)}%, ${ty.toFixed(2)}%, 0) scale(${s.toFixed(3)})`,
+  };
+}
+
+function projectStoryPoint(
+  x: number,
+  y: number,
+  cam: StoryCameraResolved,
+): { x: number; y: number; inBounds: boolean } {
+  const rawX = 50 + (x - 50) * cam.s + cam.tx;
+  const rawY = 50 + (y - 50) * cam.s + cam.ty;
+  const inBounds = rawX >= 4 && rawX <= 96 && rawY >= 5 && rawY <= 95;
+  return {
+    x: Math.max(7, Math.min(93, rawX)),
+    y: Math.max(8, Math.min(92, rawY)),
+    inBounds,
+  };
+}
+
+function getSafePinTransform(px: number): string {
+  if (px <= 28) return 'translate(-12%, -50%)';
+  if (px >= 72) return 'translate(-88%, -50%)';
+  return 'translate(-50%, -50%)';
 }
 
 function StoryDialogueBar({
@@ -200,7 +226,6 @@ interface StoryStageCanvasProps {
   alt: string;
   pins: VisualStoryPin[];
   currentFrame: VisualStoryFrame | null;
-  frameIndex?: number;
   animate: boolean;
   isLargeModal?: boolean;
   onImageError: () => void;
@@ -212,7 +237,6 @@ function StoryStageCanvas({
   alt,
   pins,
   currentFrame,
-  frameIndex = 0,
   animate,
   isLargeModal = false,
   onImageError,
@@ -225,9 +249,54 @@ function StoryStageCanvas({
   const activeSet = new Set(currentFrame?.active_pin_ids ?? []);
   const hasActiveFilter = activeSet.size > 0;
   const isPanoramicAllActive = !hasActiveFilter || activeSet.size >= pins.length;
+  const cam = resolveStoryCamera(currentFrame?.camera);
   const spotlight = currentFrame?.spotlight;
   const beams = currentFrame?.beams ?? [];
   const alertBox = currentFrame?.alert_box;
+
+  const projectedPins = pins
+    .map((pin) => {
+      const isHighlighted = isPanoramicAllActive || activeSet.has(pin.id);
+      const isFocusedPin = hasActiveFilter && activeSet.has(pin.id) && activeSet.size < pins.length;
+      const anchor = projectStoryPoint(pin.x, pin.y, cam);
+      const labelTarget = projectStoryPoint(pin.x, pin.labelY ?? pin.y, cam);
+      return {
+        pin,
+        tone: PIN_TONE_STYLES[pin.tone ?? 'blue'],
+        isHighlighted,
+        isFocusedPin,
+        anchor,
+        labelPos: labelTarget,
+      };
+    })
+    .filter((item) => item.isHighlighted || isPanoramicAllActive || (item.anchor.inBounds && item.labelPos.inBounds));
+
+  const projectedAlertLabel = (() => {
+    if (!alertBox?.label) return null;
+    const bottomY = Math.min(94, alertBox.y + alertBox.h / 2 - 1);
+    const pos = projectStoryPoint(alertBox.x, bottomY, cam);
+    return {
+      x: Math.max(14, Math.min(86, pos.x)),
+      y: Math.max(12, Math.min(91, pos.y)),
+      label: alertBox.label,
+      isBad: alertBox.tone === 'bad',
+    };
+  })();
+
+  const projectedBeamLabels = beams
+    .map((beam, idx) => {
+      if (!beam.label) return null;
+      const { midX, midY } = computeBeamCurve(beam);
+      const pos = projectStoryPoint(midX / 10, midY / 5.58, cam);
+      return {
+        key: `${currentFrame?.id ?? 'f'}-${idx}-${beam.label}`,
+        x: Math.max(16, Math.min(84, pos.x)),
+        y: Math.max(12, Math.min(90, pos.y)),
+        label: beam.label,
+        color: beam.color ?? '#0071e3',
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
 
   return (
     <div
@@ -238,27 +307,18 @@ function StoryStageCanvas({
         className="learn-story-camera relative h-full w-full"
         style={{
           transformOrigin: '50% 50%',
-          transform: computeCameraTransform(currentFrame?.camera),
+          transform: cam.transform,
         }}
       >
-        {hasPixelScene(src) ? (
-          <PixelDynamicScene
-            src={src}
-            frameIndex={frameIndex}
-            animate={animate}
-            className="block h-full w-full"
-          />
-        ) : (
-          <img
-            src={src}
-            alt={alt}
-            onError={onImageError}
-            draggable={false}
-            className="block h-full w-full object-cover"
-          />
-        )}
+        <img
+          src={src}
+          alt={alt}
+          onError={onImageError}
+          draggable={false}
+          className="block h-full w-full object-cover"
+        />
 
-        {/* 动态 SVG 特效舞台（1000 × 558 严格对齐 1400 × 781） */}
+        {/* 内层纯图形特效（聚光灯 + 克制取景框 + 流光线条，不含任何缩小文字） */}
         <svg
           viewBox="0 0 1000 558"
           preserveAspectRatio="none"
@@ -298,12 +358,12 @@ function StoryStageCanvas({
               y="0"
               width="1000"
               height="558"
-              fill="rgba(15, 23, 42, 0.38)"
+              fill="rgba(15, 23, 42, 0.34)"
               mask={`url(#${maskId})`}
             />
           )}
 
-          {/* 2. 翻车红框 / 验收扫描绿框 */}
+          {/* 2. 克制细描边静态取景框（无闪烁） */}
           {alertBox && (() => {
             const w = alertBox.w * 10;
             const h = alertBox.h * 5.58;
@@ -311,114 +371,26 @@ function StoryStageCanvas({
             const y = alertBox.y * 5.58 - h / 2;
             const isBad = alertBox.tone === 'bad';
             const strokeColor = isBad ? '#ef4444' : '#10b981';
-            const fillColor = isBad ? 'rgba(239, 68, 68, 0.08)' : 'rgba(16, 185, 129, 0.09)';
+            const fillColor = isBad ? 'rgba(239, 68, 68, 0.05)' : 'rgba(16, 185, 129, 0.06)';
             return (
-              <g className={animate ? 'learn-story-pulse' : undefined}>
-                <rect
-                  x={x}
-                  y={y}
-                  width={w}
-                  height={h}
-                  rx="14"
-                  fill={fillColor}
-                  stroke={strokeColor}
-                  strokeWidth="3"
-                  strokeDasharray={isBad ? '8 6' : '12 5'}
-                />
-                {alertBox.label && (() => {
-                  const labelW = Math.min(260, alertBox.label.length * 13 + 22);
-                  const labelX = Math.max(12, Math.min(1000 - labelW - 12, x + 8));
-                  const bottomCandidate = y + h - 8;
-                  const labelY =
-                    bottomCandidate <= 534 ? Math.max(24, bottomCandidate) : Math.max(24, y + 18);
-                  return (
-                    <g transform={`translate(${labelX}, ${labelY})`}>
-                      <rect
-                        x="0"
-                        y="-14"
-                        width={labelW}
-                        height="22"
-                        rx="11"
-                        fill={strokeColor}
-                      />
-                      <text
-                        x="11"
-                        y="1"
-                        fill="#ffffff"
-                        fontSize="11.5"
-                        fontWeight="700"
-                        fontFamily='"SF Pro Text", "PingFang SC", sans-serif'
-                      >
-                        {alertBox.label}
-                      </text>
-                    </g>
-                  );
-                })()}
-              </g>
+              <rect
+                x={x}
+                y={y}
+                width={w}
+                height={h}
+                rx="16"
+                fill={fillColor}
+                stroke={strokeColor}
+                strokeWidth="2.2"
+                strokeDasharray={isBad ? '8 6' : '12 5'}
+              />
             );
           })()}
 
-          {/* 3. 图上名牌垂直引线与锚点靶心 */}
-          {pins.map((pin) => {
-            const tone = PIN_TONE_STYLES[pin.tone ?? 'blue'];
-            const isHighlighted = !hasActiveFilter || activeSet.has(pin.id);
-            const isFocusedTarget = isHighlighted && hasActiveFilter && activeSet.size < pins.length;
-            const anchorX = pin.x * 10;
-            const anchorY = pin.y * 5.58;
-            const labelY = (pin.labelY ?? pin.y) * 5.58;
-            const showStem = Math.abs(labelY - anchorY) > 16;
-
-            return (
-              <g key={`pin-svg-${pin.id}`} opacity={isHighlighted ? 1 : 0.45}>
-                {showStem && (
-                  <line
-                    x1={anchorX}
-                    y1={labelY}
-                    x2={anchorX}
-                    y2={anchorY}
-                    stroke={tone.stroke}
-                    strokeWidth={isHighlighted ? '2.2' : '1.4'}
-                    strokeDasharray="4 3"
-                  />
-                )}
-                {isFocusedTarget && animate && (
-                  <circle
-                    cx={anchorX}
-                    cy={anchorY}
-                    r="10"
-                    fill="none"
-                    stroke={tone.dot}
-                    strokeWidth="2.2"
-                    className="learn-story-ripple"
-                  />
-                )}
-                {isHighlighted && (
-                  <circle
-                    cx={anchorX}
-                    cy={anchorY}
-                    r="11"
-                    fill={tone.dot}
-                    opacity="0.2"
-                    className={animate ? 'learn-story-pulse' : undefined}
-                  />
-                )}
-                <circle
-                  cx={anchorX}
-                  cy={anchorY}
-                  r={isHighlighted ? '5.5' : '4'}
-                  fill={tone.dot}
-                  stroke="#ffffff"
-                  strokeWidth="2"
-                />
-              </g>
-            );
-          })}
-
-          {/* 4. 动态流光曲线与飞行能量球 */}
+          {/* 3. 动态流光曲线（仅自动播放态流动，静止查看时安静稳定） */}
           {beams.map((beam, idx) => {
             const color = beam.color ?? '#0071e3';
-            const { d, x1, y1, x2, y2, midX, midY } = computeBeamCurve(beam);
-            const labelWidth = beam.label ? Math.min(200, beam.label.length * 12 + 22) : 0;
+            const { d, x1, y1, x2, y2 } = computeBeamCurve(beam);
 
             return (
               <g key={`beam-${currentFrame?.id ?? 'f'}-${idx}`}>
@@ -426,109 +398,175 @@ function StoryStageCanvas({
                   d={d}
                   fill="none"
                   stroke={color}
-                  strokeWidth="7"
+                  strokeWidth="6"
                   strokeLinecap="round"
-                  opacity="0.18"
+                  opacity="0.16"
                 />
                 <path
                   d={d}
                   fill="none"
                   stroke={color}
-                  strokeWidth="3"
+                  strokeWidth="2.8"
                   strokeLinecap="round"
                   strokeDasharray="10 7"
                   className={animate ? 'learn-story-beam-line' : undefined}
                 />
                 <circle cx={x1} cy={y1} r="4.5" fill={color} stroke="#ffffff" strokeWidth="1.5" />
-                <circle cx={x2} cy={y2} r="6" fill={color} opacity="0.28" className={animate ? 'learn-story-pulse' : undefined} />
-                <circle cx={x2} cy={y2} r="4" fill={color} stroke="#ffffff" strokeWidth="1.5" />
+                <circle cx={x2} cy={y2} r="4.5" fill={color} stroke="#ffffff" strokeWidth="1.5" />
 
                 {animate && (
                   <>
-                    <circle r="7.5" fill={color} opacity="0.32">
-                      <animateMotion dur="1.7s" repeatCount="indefinite" path={d} />
+                    <circle r="7" fill={color} opacity="0.28">
+                      <animateMotion dur="2.1s" repeatCount="indefinite" path={d} />
                     </circle>
-                    <circle r="4.5" fill="#ffffff" stroke={color} strokeWidth="2">
-                      <animateMotion dur="1.7s" repeatCount="indefinite" path={d} />
+                    <circle r="4" fill="#ffffff" stroke={color} strokeWidth="2">
+                      <animateMotion dur="2.1s" repeatCount="indefinite" path={d} />
                     </circle>
                   </>
                 )}
-
-                {beam.label && (() => {
-                  const labelX = Math.max(10, Math.min(1000 - labelWidth - 10, midX - labelWidth / 2));
-                  const labelY = Math.max(18, Math.min(526, midY - 12));
-                  return (
-                    <g transform={`translate(${labelX}, ${labelY})`}>
-                      <rect
-                        x="0"
-                        y="0"
-                        width={labelWidth}
-                        height="21"
-                        rx="10.5"
-                        fill={color}
-                      />
-                      <text
-                        x={labelWidth / 2}
-                        y="14"
-                        textAnchor="middle"
-                        fill="#ffffff"
-                        fontSize="11"
-                        fontWeight="700"
-                        fontFamily='"SF Pro Text", "PingFang SC", sans-serif'
-                      >
-                        {beam.label}
-                      </text>
-                    </g>
-                  );
-                })()}
               </g>
             );
           })}
         </svg>
+      </div>
 
-        {/* 5. 图上可点击角色中文名牌（HTML 清晰字体层） */}
-        {pins.map((pin) => {
-          const tone = PIN_TONE_STYLES[pin.tone ?? 'blue'];
-          const isHighlighted = isPanoramicAllActive || activeSet.has(pin.id);
-          const isFocusedPin = hasActiveFilter && activeSet.has(pin.id) && activeSet.size < pins.length;
-          const posY = pin.labelY ?? pin.y;
+      {/* 外层 1:1 物理像素引线与稳定靶心 */}
+      <svg
+        viewBox="0 0 1000 558"
+        preserveAspectRatio="none"
+        className="pointer-events-none absolute inset-0 z-10 h-full w-full"
+        aria-hidden="true"
+      >
+        {projectedPins.map(({ pin, tone, isHighlighted, anchor, labelPos }) => {
+          const anchorX = anchor.x * 10;
+          const anchorY = anchor.y * 5.58;
+          const labelY = labelPos.y * 5.58;
+          const showStem = Math.abs(labelY - anchorY) > 16;
 
           return (
-            <button
-              key={pin.id}
-              type="button"
-              onClick={() => onSelectPin(pin)}
-              title={pin.sublabel ? `${pin.label}：${pin.sublabel}` : pin.label}
-              style={{
-                left: `${pin.x}%`,
-                top: `${posY}%`,
-                transform: getPinTransform(pin.x),
-              }}
-              className={`absolute cursor-pointer rounded-full border px-2.5 py-1 text-left backdrop-blur-xs transition-all duration-300 ${
-                isFocusedPin
-                  ? `z-20 scale-[1.06] ${tone.activeBg} ${tone.activeBorder} shadow-lg opacity-100`
-                  : isHighlighted
-                    ? `z-10 scale-100 ${tone.activeBg} ${tone.activeBorder} shadow-md opacity-100`
-                    : `z-10 scale-[0.94] ${tone.idleBorder} bg-white/90 shadow-xs opacity-65 hover:scale-[1.03] hover:opacity-100`
-              }`}
-            >
-              <div
-                className={`flex items-center gap-1.5 whitespace-nowrap font-semibold leading-tight ${
-                  isLargeModal ? 'text-[12px]' : 'text-[11px]'
-                } ${isHighlighted ? tone.activeText : 'text-slate-700'}`}
-              >
-                {isFocusedPin && (
-                  <span
-                    className="h-2 w-2 shrink-0 rounded-full"
-                    style={{ backgroundColor: tone.dot }}
-                  />
-                )}
-                <span>{pin.label}</span>
-              </div>
-            </button>
+            <g key={`pin-svg-${pin.id}`} opacity={isHighlighted ? 1 : 0.55}>
+              {showStem && (
+                <line
+                  x1={anchorX}
+                  y1={labelY}
+                  x2={anchorX}
+                  y2={anchorY}
+                  stroke="#ffffff"
+                  strokeWidth="3.6"
+                  strokeLinecap="round"
+                  opacity="0.72"
+                />
+              )}
+              {showStem && (
+                <line
+                  x1={anchorX}
+                  y1={labelY}
+                  x2={anchorX}
+                  y2={anchorY}
+                  stroke={tone.stroke}
+                  strokeWidth={isHighlighted ? '2.2' : '1.5'}
+                  strokeDasharray="4 3"
+                  strokeLinecap="round"
+                />
+              )}
+              {isHighlighted && (
+                <circle
+                  cx={anchorX}
+                  cy={anchorY}
+                  r="9.5"
+                  fill={tone.dot}
+                  opacity="0.2"
+                />
+              )}
+              <circle
+                cx={anchorX}
+                cy={anchorY}
+                r={isHighlighted ? '5.5' : '4'}
+                fill={tone.dot}
+                stroke="#ffffff"
+                strokeWidth="2"
+              />
+            </g>
           );
         })}
-      </div>
+      </svg>
+
+      {/* 外层 1:1 高清大字号 HTML 胶囊（绝不缩放模糊、绝不闪烁、防裁切） */}
+      {projectedBeamLabels.map((item) => (
+        <span
+          key={item.key}
+          style={{
+            left: `${item.x.toFixed(2)}%`,
+            top: `${item.y.toFixed(2)}%`,
+            transform: 'translate(-50%, -50%)',
+          }}
+          className={`pointer-events-none absolute z-15 inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-slate-900/90 px-2.5 py-1 font-semibold whitespace-nowrap text-white shadow-md backdrop-blur-xs transition-[left,top,opacity] duration-500 ${
+            isLargeModal ? 'text-[13.5px]' : 'text-[12px]'
+          }`}
+        >
+          <span
+            className="h-2 w-2 shrink-0 rounded-full ring-1 ring-white/50"
+            style={{ backgroundColor: item.color }}
+          />
+          <span>{item.label}</span>
+        </span>
+      ))}
+
+      {projectedAlertLabel && (
+        <span
+          style={{
+            left: `${projectedAlertLabel.x.toFixed(2)}%`,
+            top: `${projectedAlertLabel.y.toFixed(2)}%`,
+            transform: 'translate(-50%, -50%)',
+          }}
+          className={`pointer-events-none absolute z-15 rounded-full border px-3 py-1 font-bold whitespace-nowrap shadow-md backdrop-blur-xs transition-[left,top,opacity] duration-500 ${
+            isLargeModal ? 'text-[14px]' : 'text-[12.5px]'
+          } ${
+            projectedAlertLabel.isBad
+              ? 'border-rose-200 bg-white/95 text-rose-700'
+              : 'border-emerald-200 bg-white/95 text-emerald-700'
+          }`}
+        >
+          {projectedAlertLabel.label}
+        </span>
+      )}
+
+      {projectedPins.map(({ pin, tone, isHighlighted, isFocusedPin, labelPos }) => (
+        <button
+          key={pin.id}
+          type="button"
+          onClick={() => onSelectPin(pin)}
+          title={pin.sublabel ? `${pin.label}：${pin.sublabel}` : pin.label}
+          style={{
+            left: `${labelPos.x.toFixed(2)}%`,
+            top: `${labelPos.y.toFixed(2)}%`,
+            transform: getSafePinTransform(labelPos.x),
+          }}
+          className={`absolute cursor-pointer rounded-full border px-3 py-1 text-left backdrop-blur-xs transition-all duration-500 ${
+            isFocusedPin
+              ? `z-20 ${tone.activeBg} ${tone.activeBorder} shadow-lg opacity-100`
+              : isHighlighted
+                ? `z-15 ${tone.activeBg} ${tone.activeBorder} shadow-md opacity-100`
+                : `z-10 ${tone.idleBorder} bg-white/92 shadow-xs opacity-78 hover:opacity-100`
+          }`}
+        >
+          <span
+            className={`flex items-center gap-1.5 whitespace-nowrap font-bold leading-tight ${
+              isLargeModal
+                ? isFocusedPin ? 'text-[14.5px]' : 'text-[13.5px]'
+                : isFocusedPin ? 'text-[13px]' : 'text-[12px]'
+            } ${isHighlighted ? tone.activeText : 'text-slate-700'}`}
+          >
+            {isFocusedPin && (
+              <span
+                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                style={{ backgroundColor: tone.dot }}
+              />
+            )}
+            <span>{pin.label}</span>
+          </span>
+        </button>
+      ))}
     </div>
   );
 }
@@ -548,9 +586,9 @@ export function StoryIllustrationCard({ illustration }: StoryIllustrationCardPro
     idx: 0,
     elapsedMs: 0,
   });
-  const [mode, setMode] = useState<PlaybackMode>('playing');
+  const [mode, setMode] = useState<PlaybackMode>('selected');
   const isPlaying = mode === 'playing';
-  const animate = mode !== 'paused';
+  const animate = isPlaying;
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [zoomOpen, setZoomOpen] = useState(false);
   const [imageError, setImageError] = useState(false);
@@ -726,7 +764,6 @@ export function StoryIllustrationCard({ illustration }: StoryIllustrationCardPro
             alt={illustration.alt || '课程科普场景图解'}
             pins={pins}
             currentFrame={currentFrame}
-            frameIndex={safeFrameIdx}
             animate={animate}
             onImageError={() => setImageError(true)}
             onSelectPin={handleSelectPin}
@@ -896,7 +933,6 @@ export function StoryIllustrationCard({ illustration }: StoryIllustrationCardPro
                   alt={illustration.alt || '课程科普场景图解'}
                   pins={pins}
                   currentFrame={currentFrame}
-                  frameIndex={safeFrameIdx}
                   animate={animate}
                   isLargeModal
                   onImageError={() => setImageError(true)}

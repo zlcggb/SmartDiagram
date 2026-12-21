@@ -131,7 +131,7 @@ function KineticStageCanvas({
               <Flame className="h-3.5 w-3.5" />
               <span>为什么以前总觉得看不懂、还老翻车？</span>
             </span>
-            <span className="learn-story-pulse rounded-full border border-rose-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-rose-600">
+            <span className="rounded-full border border-rose-300 bg-white px-2.5 py-0.5 text-[11.5px] font-semibold text-rose-600">
               ⚠️ 高频痛点现场
             </span>
           </div>
@@ -417,10 +417,7 @@ export function KineticStoryTheater({ nodeTitle, guide }: KineticStoryTheaterPro
     idx: 0,
     elapsedMs: 0,
   });
-  const [isPlaying, setIsPlaying] = useState(() => {
-    if (typeof window === 'undefined') return true;
-    return !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  });
+  const [isPlaying, setIsPlaying] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [zoomOpen, setZoomOpen] = useState(false);
 

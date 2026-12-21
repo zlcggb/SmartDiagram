@@ -15,7 +15,6 @@ import type {
   CaseTone,
 } from '../lib/caseMotions/index.ts';
 import type { CaseFrameAspect, CaseStory, CaseStoryFrame } from '../lib/caseStories';
-import { hasPixelScene, PixelDynamicScene } from './pixelScenes';
 import { RoughBracket, RoughStructuredCopy } from './RoughNotePrimitives';
 
 interface CaseStoryDeckProps {
@@ -165,12 +164,12 @@ function estimateCalloutRect(
   stageH: number,
   isModal: boolean,
 ): { rect: BoxRect; wPct: number; hPct: number } {
-  const fontPx = isModal ? 12 : 10.5;
-  const maxPillPx = isModal ? 240 : Math.min(220, stageW * 0.56);
-  const rawPx = label.length * fontPx + 26;
+  const fontPx = isModal ? 14 : 12.5;
+  const maxPillPx = isModal ? 300 : Math.min(256, stageW * 0.68);
+  const rawPx = label.length * fontPx + 28;
   const lines = rawPx > maxPillPx ? 2 : 1;
   const pillW = Math.min(rawPx, maxPillPx);
-  const pillH = lines === 2 ? (isModal ? 38 : 32) : (isModal ? 26 : 22);
+  const pillH = lines === 2 ? (isModal ? 42 : 36) : (isModal ? 30 : 26);
   const wPct = (pillW / stageW) * 100;
   const hPct = (pillH / stageH) * 100;
   const ratio = getCalloutAnchorRatio(lx);
@@ -304,25 +303,11 @@ function computeArrowCurve(
 function CaseImage({
   src,
   className,
-  frameIndex = 0,
-  animate = true,
 }: {
   src: string;
   className: string;
-  frameIndex?: number;
-  animate?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
-  if (hasPixelScene(src)) {
-    return (
-      <PixelDynamicScene
-        src={src}
-        frameIndex={frameIndex}
-        animate={animate}
-        className={className}
-      />
-    );
-  }
   if (failed) return null;
 
   return (
@@ -469,8 +454,8 @@ function CaseStageCanvas({
     const rawBoxLeft = Math.max(4, focusBox.x - focusBox.w / 2 + 2);
     const rawBoxBottom = Math.min(95, focusBox.y + focusBox.h / 2 - 2);
     const projectedPos = projectPoint(rawBoxLeft, rawBoxBottom, cam);
-    const fw = Math.min(44, ((focusBox.label.length * 10.5 + 18) / stageSize.w) * 100);
-    const fh = (22 / stageSize.h) * 100;
+    const fw = Math.min(54, ((focusBox.label.length * 12.5 + 24) / stageSize.w) * 100);
+    const fh = (28 / stageSize.h) * 100;
     const safeX = Math.max(5, Math.min(100 - fw - 4, projectedPos.x));
     const safeY = Math.max(8, Math.min(82, projectedPos.y));
     projectedFocusBadge = {
@@ -527,7 +512,7 @@ function CaseStageCanvas({
             key={`${src}-${playing ? frameIndex : 'idle'}`}
             className={`learn-case-shot relative h-full w-full ${kbClass}`}
           >
-            <CaseImage key={src} src={src} frameIndex={frameIndex} animate className="block h-full w-full object-cover" />
+            <CaseImage key={src} src={src} className="block h-full w-full object-cover" />
 
             {/* 内层 SVG 特效：紧贴画面真实实体坐标 */}
             <svg
@@ -583,7 +568,7 @@ function CaseStageCanvas({
                 const by = focusBox.y * scaleY - bh / 2;
 
                 return (
-                  <g key={`box-${frameIndex}`} className="learn-story-pulse">
+                  <g key={`box-${frameIndex}`}>
                     <rect
                       x={bx}
                       y={by}
@@ -592,7 +577,7 @@ function CaseStageCanvas({
                       rx="14"
                       fill={palette.boxFill}
                       stroke={palette.hex}
-                      strokeWidth="3"
+                      strokeWidth="2.4"
                       strokeDasharray={focusBox.tone === 'red' ? '9 6' : '12 5'}
                     />
                   </g>
@@ -612,25 +597,28 @@ function CaseStageCanvas({
 
                 return (
                   <g key={`arrow-${frameIndex}`}>
-                    <path d={d} fill="none" stroke={color} strokeWidth="7" strokeLinecap="round" opacity="0.18" />
+                    <path d={d} fill="none" stroke={color} strokeWidth="6" strokeLinecap="round" opacity="0.16" />
                     <path
                       d={d}
                       fill="none"
                       stroke={color}
-                      strokeWidth="3"
+                      strokeWidth="2.8"
                       strokeLinecap="round"
                       strokeDasharray="10 7"
-                      className="learn-story-beam-line"
+                      className={playing ? 'learn-story-beam-line' : undefined}
                     />
                     <circle cx={x1} cy={y1} r="4.5" fill={color} stroke="#ffffff" strokeWidth="1.5" />
-                    <circle cx={x2} cy={y2} r="6.5" fill={color} opacity="0.28" className="learn-story-pulse" />
-                    <circle cx={x2} cy={y2} r="4" fill={color} stroke="#ffffff" strokeWidth="1.5" />
-                    <circle r="7.5" fill={color} opacity="0.32">
-                      <animateMotion dur="1.7s" repeatCount="indefinite" path={d} />
-                    </circle>
-                    <circle r="4.5" fill="#ffffff" stroke={color} strokeWidth="2">
-                      <animateMotion dur="1.7s" repeatCount="indefinite" path={d} />
-                    </circle>
+                    <circle cx={x2} cy={y2} r="4.5" fill={color} stroke="#ffffff" strokeWidth="1.5" />
+                    {playing && (
+                      <>
+                        <circle r="7" fill={color} opacity="0.28">
+                          <animateMotion dur="2.1s" repeatCount="indefinite" path={d} />
+                        </circle>
+                        <circle r="4" fill="#ffffff" stroke={color} strokeWidth="2">
+                          <animateMotion dur="2.1s" repeatCount="indefinite" path={d} />
+                        </circle>
+                      </>
+                    )}
                   </g>
                 );
               })()}
@@ -684,13 +672,10 @@ function CaseStageCanvas({
                     <circle
                       cx={ax}
                       cy={ay}
-                      r="10"
-                      fill="none"
-                      stroke={color}
-                      strokeWidth="2.2"
-                      className="learn-story-ripple"
+                      r="9"
+                      fill={color}
+                      opacity="0.2"
                     />
-                    <circle cx={ax} cy={ay} r="9" fill={color} opacity="0.22" />
                     <circle cx={ax} cy={ay} r="5" fill={color} stroke="#ffffff" strokeWidth="2" />
                   </g>
                 );
@@ -708,10 +693,10 @@ function CaseStageCanvas({
                     transform: getCalloutTransform(item.lx),
                     animationDelay: `${140 + idx * 110}ms`,
                   }}
-                  className={`learn-case-callout-enter pointer-events-none absolute z-20 border border-white/25 bg-slate-950/88 shadow-[0_6px_18px_rgba(15,23,42,0.35)] backdrop-blur-xs ${
+                  className={`learn-case-callout-enter pointer-events-none absolute z-20 border border-white/25 bg-slate-950/90 shadow-[0_6px_18px_rgba(15,23,42,0.35)] backdrop-blur-xs ${
                     isModal
-                      ? 'max-w-[240px] rounded-full px-2.5 py-1'
-                      : 'max-w-[210px] rounded-full px-2 py-0.5'
+                      ? 'max-w-[300px] rounded-full px-3 py-1'
+                      : 'max-w-[256px] rounded-full px-2.5 py-1'
                   }`}
                 >
                   <div className="flex items-center gap-1.5">
@@ -721,7 +706,7 @@ function CaseStageCanvas({
                     />
                     <span
                       className={`leading-tight font-semibold text-white ${
-                        isModal ? 'text-[12px] whitespace-nowrap' : 'text-[10.5px] whitespace-nowrap'
+                        isModal ? 'text-[14px] whitespace-nowrap' : 'text-[12.5px] whitespace-nowrap'
                       }`}
                     >
                       {item.label}
@@ -741,9 +726,12 @@ function CaseStageCanvas({
               left: `${projectedFocusBadge.x.toFixed(2)}%`,
               top: `${projectedFocusBadge.y.toFixed(2)}%`,
               transform: 'translate(0, -100%)',
-              backgroundColor: projectedFocusBadge.color,
+              borderColor: projectedFocusBadge.color,
+              color: projectedFocusBadge.color,
             }}
-            className="learn-case-caption-enter pointer-events-none absolute z-15 rounded-full px-2 py-0.5 text-[10.5px] font-bold whitespace-nowrap text-white shadow-sm"
+            className={`learn-case-caption-enter pointer-events-none absolute z-15 rounded-full border bg-white/95 px-3 py-1 font-bold whitespace-nowrap shadow-md backdrop-blur-xs ${
+              isModal ? 'text-[13.5px]' : 'text-[12.5px]'
+            }`}
           >
             {projectedFocusBadge.label}
           </span>
@@ -758,7 +746,9 @@ function CaseStageCanvas({
               transform: 'translate(-50%, -50%)',
               backgroundColor: projectedArrowBadge.color,
             }}
-            className="learn-case-caption-enter pointer-events-none absolute z-15 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold whitespace-nowrap text-white shadow-md ring-1 ring-white/30"
+            className={`learn-case-caption-enter pointer-events-none absolute z-15 rounded-full px-3 py-1 font-bold whitespace-nowrap text-white shadow-md ring-1 ring-white/30 ${
+              isModal ? 'text-[13.5px]' : 'text-[12.5px]'
+            }`}
           >
             {projectedArrowBadge.label}
           </span>
@@ -776,7 +766,7 @@ function CaseStageCanvas({
           </button>
         )}
 
-        <span className="pointer-events-none absolute bottom-2.5 left-2.5 z-20 rounded bg-slate-950/80 px-2 py-1 text-[11px] font-medium tabular-nums text-white backdrop-blur-xs">
+        <span className="pointer-events-none absolute bottom-2.5 left-2.5 z-20 rounded bg-slate-950/85 px-2.5 py-1 text-[12px] font-semibold tabular-nums text-white backdrop-blur-xs">
           <span className="sr-only">第 </span>{frameIndex + 1}<span aria-hidden="true"> / </span>
           <span className="sr-only"> 幕，共 </span>{totalFrames}<span className="sr-only"> 幕</span>
         </span>
@@ -1135,7 +1125,7 @@ export function CaseStoryDeck({ title, stories }: CaseStoryDeckProps) {
               >
                 {story.cover && (
                   <span className="aspect-[3/2] w-[60px] shrink-0 overflow-hidden rounded bg-slate-100">
-                    <CaseImage key={story.cover} src={story.cover} animate={false} className="h-full w-full object-cover" />
+                    <CaseImage key={story.cover} src={story.cover} className="h-full w-full object-cover" />
                   </span>
                 )}
                 <span className="min-w-0 break-words">{story.title}</span>

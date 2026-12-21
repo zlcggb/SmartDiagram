@@ -69,7 +69,7 @@ PATH_REACT_AI_APP: dict[str, Any] = {
                     ),
                 },
                 "illustration": {
-                    "src": "/learn/illustrations/fe-01-ai-ui-workflow.png",
+                    "src": "/learn/illustrations/fe-01-ai-ui-workflow.webp",
                     "alt": "左右对比插画：左侧是杂乱紫粉灯管与歪斜积木的失控装修，右侧是挂着蓝灰白色卡板与双栏草图的极简工作室",
                     "caption": "点击图上标注或下方剧场分幕，对比“没立规矩翻车”与“三步驯化出高级界面”的完整过程。",
                     "pins": [

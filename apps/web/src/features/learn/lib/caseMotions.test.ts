@@ -70,12 +70,12 @@ function assertFrameMotionValid(frame: CaseFrameMotion, context: string) {
   assertCalloutsValid(frame.callouts, context);
 }
 
-test('all 45 nodes and 274 stories have complete valid CaseFrameMotion specs matching disk webp assets', () => {
+test('all 51 nodes have complete valid CaseFrameMotion specs matching disk webp assets', () => {
   const caseArtwork = JSON.parse(fs.readFileSync(ARTWORK_PATH, 'utf-8')) as Record<string, NodeArtworkEntry>;
   const artworkEntries = Object.entries(caseArtwork);
   const allMotions = getAllCaseMotions();
 
-  assert.equal(artworkEntries.length, 45, 'Expected 45 curriculum nodes in caseArtwork.json');
+  assert.equal(artworkEntries.length, 51, 'Expected 51 curriculum nodes in caseArtwork.json');
 
   for (const [nodeId, art] of artworkEntries) {
     const spec: NodeCaseMotionSpec | undefined = allMotions[nodeId];

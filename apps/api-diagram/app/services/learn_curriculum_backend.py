@@ -60,7 +60,7 @@ PATH_PYTHON_AI_SYSTEM: dict[str, Any] = {
                     ),
                 },
                 "illustration": {
-                    "src": "/learn/illustrations/be-01-fastapi-service.png",
+                    "src": "/learn/illustrations/be-01-fastapi-service.webp",
                     "alt": "网红简餐咖啡馆剖面科普图：左侧排队客人、中央手持点单板和服务滑轨的微笑服务员与限流号码牌、右侧玻璃窗内三位厨师并行炒菜",
                     "caption": "点击图上各机关名牌或切换下方 5 幕剧场，亲眼看懂多人提问时后台怎么接单才不会全店卡死。",
                     "pins": [

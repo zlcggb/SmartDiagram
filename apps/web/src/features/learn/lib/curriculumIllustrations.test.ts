@@ -6,6 +6,12 @@ import { fileURLToPath } from "node:url";
 import { getCurriculumIllustration } from "./curriculumIllustrations.ts";
 
 const EXPECTED_WEBP_NODE_IDS = [
+  "pro-01-design-empathy",
+  "pro-02-ideate-prototype",
+  "pro-03-editor-github",
+  "pro-04-data-storage",
+  "pro-05-deploy-netlify",
+  "pro-06-deploy-aliyun",
   "work-02-context-rule",
   "work-03-spec-prompt",
   "work-04-plan-verify",
@@ -50,19 +56,19 @@ const EXPECTED_WEBP_NODE_IDS = [
   "sec-07-redteam-compliance",
 ] as const;
 
-const ROOT_HERO_PNG_FILES = [
-  "work-01-tool-map.png",
-  "fe-01-ai-ui-workflow.png",
-  "be-01-fastapi-service.png",
+const ROOT_HERO_WEBP_FILES = [
+  "work-01-tool-map.webp",
+  "fe-01-ai-ui-workflow.webp",
+  "be-01-fastapi-service.webp",
 ] as const;
 
 const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_ROOT = path.resolve(CURRENT_DIR, "../../../../public");
 
-test("all 45 illustration assets exist on disk and 42 webp nodes have full 5-act storyboards", () => {
-  for (const pngFile of ROOT_HERO_PNG_FILES) {
-    const absPath = path.join(PUBLIC_ROOT, "learn/illustrations", pngFile);
-    assert.ok(fs.existsSync(absPath), `Missing hero PNG asset: ${absPath}`);
+test("all 51 illustration assets exist on disk and 48 webp nodes have full 5-act storyboards", () => {
+  for (const webpFile of ROOT_HERO_WEBP_FILES) {
+    const absPath = path.join(PUBLIC_ROOT, "learn/illustrations", webpFile);
+    assert.ok(fs.existsSync(absPath), `Missing hero WebP asset: ${absPath}`);
   }
 
   for (const nodeId of EXPECTED_WEBP_NODE_IDS) {

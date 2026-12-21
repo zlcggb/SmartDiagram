@@ -74,7 +74,7 @@ PATH_AI_WORK_MASTERY: dict[str, Any] = {
                     ),
                 },
                 "illustration": {
-                    "src": "/learn/illustrations/work-01-tool-map.png",
+                    "src": "/learn/illustrations/work-01-tool-map.webp",
                     "alt": "AI 工具四层分工场景图：中央总控设计师、左侧自动机械臂测试工兵、右侧三个透明隔离并行舱与门外邮差小车",
                     "caption": "点击图上角色名牌或下方剧场分幕，直观了解 4 种工种如何接力配合。",
                     "pins": [
