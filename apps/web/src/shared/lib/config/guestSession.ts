@@ -12,6 +12,16 @@ export interface GuestQuotaStatus {
   exhausted: boolean;
   window_seconds?: number;
   nextAvailableAt?: number;
+  popup_book?: {
+    total: number;
+    used: number;
+    remaining: number;
+    exhausted: boolean;
+    max_chapters: number;
+    ip_used?: number;
+    ip_limit?: number;
+    nextAvailableAt?: number;
+  };
 }
 
 export interface GuestSession {
@@ -49,6 +59,47 @@ export function normalizeGuestQuota(value: unknown): GuestQuotaStatus | null {
 
   const windowSeconds = source.window_seconds;
   const nextAvailableAt = source.next_available_at_ms ?? source.nextAvailableAt;
+  const rawPopup = source.popup_book;
+  let popupBook: GuestQuotaStatus['popup_book'];
+  if (rawPopup && typeof rawPopup === 'object') {
+    const popup = rawPopup as Record<string, unknown>;
+    const popupTotal = popup.total;
+    const popupUsed = popup.used;
+    const popupRemaining = popup.remaining;
+    const popupExhausted = popup.exhausted;
+    const popupMaxChapters = popup.max_chapters;
+    const popupIpUsed = popup.ip_used;
+    const popupIpLimit = popup.ip_limit;
+    const popupNextAvailableAt = popup.next_available_at_ms ?? popup.nextAvailableAt;
+    if (
+      typeof popupTotal === 'number'
+      && Number.isFinite(popupTotal)
+      && typeof popupUsed === 'number'
+      && Number.isFinite(popupUsed)
+      && typeof popupRemaining === 'number'
+      && Number.isFinite(popupRemaining)
+      && typeof popupExhausted === 'boolean'
+      && typeof popupMaxChapters === 'number'
+      && Number.isFinite(popupMaxChapters)
+    ) {
+      popupBook = {
+        total: popupTotal,
+        used: popupUsed,
+        remaining: popupRemaining,
+        exhausted: popupExhausted,
+        max_chapters: popupMaxChapters,
+        ...(typeof popupIpUsed === 'number' && Number.isFinite(popupIpUsed)
+          ? { ip_used: popupIpUsed }
+          : {}),
+        ...(typeof popupIpLimit === 'number' && Number.isFinite(popupIpLimit)
+          ? { ip_limit: popupIpLimit }
+          : {}),
+        ...(typeof popupNextAvailableAt === 'number' && Number.isFinite(popupNextAvailableAt)
+          ? { nextAvailableAt: popupNextAvailableAt }
+          : {}),
+      };
+    }
+  }
   return {
     total,
     used,
@@ -60,6 +111,7 @@ export function normalizeGuestQuota(value: unknown): GuestQuotaStatus | null {
     ...(typeof nextAvailableAt === 'number' && Number.isFinite(nextAvailableAt)
       ? { nextAvailableAt }
       : {}),
+    ...(popupBook ? { popup_book: popupBook } : {}),
   };
 }
 
@@ -95,6 +147,27 @@ export function writeGuestSession(session: GuestSession) {
 export function clearGuestSession() {
   if (typeof window === 'undefined') return;
   window.localStorage.removeItem(GUEST_SESSION_STORAGE_KEY);
+}
+
+export const PENDING_CLAIM_GUEST_TOKEN_KEY = 'smartdiagram.pending_claim_guest_token.v1';
+
+export function stashPendingClaimGuestToken(token: string | null | undefined): void {
+  if (typeof window === 'undefined') return;
+  const trimmed = typeof token === 'string' ? token.trim() : '';
+  if (!trimmed) return;
+  window.localStorage.setItem(PENDING_CLAIM_GUEST_TOKEN_KEY, trimmed);
+}
+
+export function readPendingClaimGuestToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  const raw = window.localStorage.getItem(PENDING_CLAIM_GUEST_TOKEN_KEY);
+  const trimmed = raw ? raw.trim() : '';
+  return trimmed || null;
+}
+
+export function clearPendingClaimGuestToken(): void {
+  if (typeof window === 'undefined') return;
+  window.localStorage.removeItem(PENDING_CLAIM_GUEST_TOKEN_KEY);
 }
 
 export async function issueGuestSession(captcha?: CaptchaPayload): Promise<GuestSession> {

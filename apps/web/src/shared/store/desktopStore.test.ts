@@ -79,7 +79,8 @@ test("parseModuleRoutes 恢复各模块停留子路径并过滤非法值", () =>
       "/recruit": "/recruit",
       "/ppt": "/ppt/p/proj-1/studio",
       "/video": "/video?analysis=bb2dc8837f58467292976b7f53e65efd",
-      "/learn": "/learn?path=ai-eng"
+      "/learn": "/learn?path=ai-eng",
+      "/popup": "/popup"
     }
   );
   assert.deepEqual(

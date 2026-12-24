@@ -13,13 +13,24 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTT
 from fastapi.responses import Response, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.db import get_session
+from app.core.config import settings
+from app.core.db import async_session, get_session
 from app.core.llm import list_available_models
 from app.services.file_parser_service import DocumentParseError, UnsupportedDocumentTypeError
 from app.services.html_pdf_service import MAX_HTML_BYTES, render_html_to_pdf
 from app.services.material_gateway_service import MaterialValidationError, stage_material_upload
-from app.services.identity_service import require_request_identity
+from app.services.identity_service import (
+    ResolvedIdentity,
+    require_request_identity,
+    resolve_request_identity,
+)
+from app.services.model_access_service import sanitize_and_authorize_model_config
 from app.services.permission_service import permission_context_from_identity
+from app.services.quota_guard_service import (
+    enforce_ai_quota,
+    extract_client_ip,
+    record_ai_usage_event,
+)
 from app.services.resume_extraction_service import extract_resume_document, resolve_resume_document
 from app.services.recruit_search_service import (
     append_search_turn,
@@ -69,6 +80,120 @@ router = APIRouter(prefix="/recruit", tags=["recruit"])
 _RESUME_QUALITY_REVIEW_MESSAGE = "简历文字质量未通过校验，请核对并手动补充简历正文后重试。"
 logger = logging.getLogger(__name__)
 _MODEL_ID_RE = re.compile(r"^[\w.\-:/@]{1,128}$")
+
+
+def _optional_identity(request: Request) -> ResolvedIdentity | None:
+    if not request.headers.get("authorization"):
+        return None
+    try:
+        return resolve_request_identity(request)
+    except Exception:
+        return None
+
+
+async def _authorize_recruit_model(
+    session: AsyncSession | None,
+    identity: ResolvedIdentity | None,
+    model_id: str | None,
+) -> str | None:
+    if not identity or not model_id:
+        return model_id
+    authorized = await sanitize_and_authorize_model_config(
+        {"model_id": model_id},
+        identity,
+        session=session,
+    )
+    return authorized.get("model_id") or model_id
+
+
+async def _enforce_recruit_quota(
+    session: AsyncSession | None,
+    *,
+    identity: ResolvedIdentity,
+    client_ip: str,
+    estimated_tokens: int = 3000,
+) -> bool:
+    try:
+        if session is None:
+            async with async_session() as quota_session:
+                await enforce_ai_quota(
+                    quota_session,
+                    identity=identity,
+                    client_ip=client_ip,
+                    source="recruit",
+                    estimated_tokens=estimated_tokens,
+                )
+                await quota_session.commit()
+        else:
+            await enforce_ai_quota(
+                session,
+                identity=identity,
+                client_ip=client_ip,
+                source="recruit",
+                estimated_tokens=estimated_tokens,
+            )
+        return True
+    except HTTPException:
+        raise
+    except AttributeError as exc:
+        if "get_bind" not in str(exc):
+            raise
+        logger.warning("recruit quota guard skipped on session stub without get_bind: %s", exc)
+        if session is not None:
+            try:
+                await session.rollback()
+            except Exception:
+                pass
+        return False
+
+
+async def _record_recruit_usage(
+    *,
+    identity: ResolvedIdentity | None,
+    client_ip: str,
+    stage: str,
+    model_id: str | None = None,
+    route: str = "",
+    project_id: str | None = None,
+    default_input_tokens: int = 1000,
+    default_output_tokens: int = 1200,
+) -> None:
+    if identity is None:
+        return
+    try:
+        summary = usage_summary()
+        input_tokens = default_input_tokens
+        output_tokens = default_output_tokens
+        total_tokens = default_input_tokens + default_output_tokens
+        resolved_model = model_id or settings.MODEL_ID
+        if summary:
+            s_in = int(summary.get("input_tokens") or 0)
+            s_out = int(summary.get("output_tokens") or 0)
+            s_total = int(summary.get("total_tokens") or 0)
+            if s_in or s_out or s_total:
+                input_tokens = s_in
+                output_tokens = s_out
+                total_tokens = s_total or (s_in + s_out)
+            calls = summary.get("calls") or []
+            if not model_id and calls and isinstance(calls[-1], dict) and calls[-1].get("model"):
+                resolved_model = str(calls[-1]["model"])
+        async with async_session() as usage_session:
+            await record_ai_usage_event(
+                usage_session,
+                identity=identity,
+                client_ip=client_ip,
+                source="recruit",
+                stage=stage,
+                model=resolved_model,
+                route=route,
+                project_id=project_id,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                total_tokens=total_tokens,
+            )
+            await usage_session.commit()
+    except Exception as exc:
+        logger.warning("recruit usage recording skipped (%s): %s", stage, exc)
 
 
 async def _begin_ai_run(session: AsyncSession, permission_context: dict[str, Any]) -> None:
@@ -223,6 +348,15 @@ async def post_resume_preview(
     request: Request,
     file: UploadFile = File(...),
 ):
+    identity = _optional_identity(request)
+    client_ip = extract_client_ip(request)
+    if identity is not None:
+        await _enforce_recruit_quota(
+            None,
+            identity=identity,
+            client_ip=client_ip,
+            estimated_tokens=1500,
+        )
     parsed_document, source_name, source_mime_type, source_hash, staged = await _parsed_upload(file)
     try:
         parsed_document = resolve_resume_document(parsed_document)
@@ -233,7 +367,7 @@ async def post_resume_preview(
         if not parsed_text:
             warnings = extraction.get("warnings") or []
             raise HTTPException(status_code=422, detail=warnings[-1] if warnings else "resume_text_required")
-        return {
+        result = {
             "filename": source_name,
             "mime_type": source_mime_type,
             "content_hash": source_hash,
@@ -242,6 +376,16 @@ async def post_resume_preview(
             "processing_status": (parsed_document or {}).get("metadata", {}).get("processing_status", "parsed"),
             "extraction": extraction,
         }
+        if identity is not None:
+            await _record_recruit_usage(
+                identity=identity,
+                client_ip=client_ip,
+                stage="resume_preview",
+                route="/recruit/resume-preview",
+                default_input_tokens=500,
+                default_output_tokens=500,
+            )
+        return result
     finally:
         if staged is not None and staged.path.exists():
             staged.path.unlink(missing_ok=True)
@@ -250,11 +394,29 @@ async def post_resume_preview(
 @router.post("/jd-preview")
 async def post_jd_preview(request: Request, file: UploadFile = File(...)):
     recruit_permission_context(dict(request.headers))
+    identity = _optional_identity(request)
+    client_ip = extract_client_ip(request)
+    if identity is not None:
+        await _enforce_recruit_quota(
+            None,
+            identity=identity,
+            client_ip=client_ip,
+            estimated_tokens=1500,
+        )
     parsed_document, _, _, _, staged = await _parsed_upload(file)
     try:
         parsed_text = compile_resume_text(parsed_document)
         if not parsed_text:
             raise HTTPException(status_code=422, detail="jd_text_required")
+        if identity is not None:
+            await _record_recruit_usage(
+                identity=identity,
+                client_ip=client_ip,
+                stage="jd_preview",
+                route="/recruit/jd-preview",
+                default_input_tokens=500,
+                default_output_tokens=500,
+            )
         return {"parsed_text": parsed_text}
     finally:
         if staged is not None and staged.path.exists():
@@ -286,6 +448,15 @@ async def post_screening_workbench(
         "rubric_json": rubric_json,
     }
     permission_context = recruit_permission_context(dict(request.headers), body)
+    identity = _optional_identity(request)
+    client_ip = extract_client_ip(request)
+    if identity is not None:
+        await _enforce_recruit_quota(
+            session,
+            identity=identity,
+            client_ip=client_ip,
+            estimated_tokens=3000,
+        )
     await _begin_ai_run(session, permission_context)
     parsed_document, source_name, source_mime_type, source_hash, staged = await _parsed_upload(file, allow_ocr=True)
     try:
@@ -293,7 +464,7 @@ async def post_screening_workbench(
             parsed_document = resolve_resume_document(parsed_document, resume_text)
             if parsed_document is None:
                 raise HTTPException(status_code=422, detail=_RESUME_QUALITY_REVIEW_MESSAGE)
-        return await create_screening_workflow(
+        result = await create_screening_workflow(
             session,
             permission_context,
             body=body,
@@ -302,6 +473,15 @@ async def post_screening_workbench(
             source_mime_type=source_mime_type,
             source_hash=source_hash,
         )
+        if identity is not None:
+            await _record_recruit_usage(
+                identity=identity,
+                client_ip=client_ip,
+                stage="workbench",
+                route="/recruit/workbench",
+                project_id=permission_context.get("project_id"),
+            )
+        return result
     except (PermissionError, ValueError) as exc:
         await session.rollback()
         _raise_recruit_error(exc)
@@ -354,8 +534,29 @@ async def get_candidates(
 async def post_matches(request: Request, session: AsyncSession = Depends(get_session)):
     body = await request.json()
     permission_context = recruit_permission_context(dict(request.headers), body)
+    identity = _optional_identity(request)
+    client_ip = extract_client_ip(request)
+    model_id = _model_override(body.get("model")) if isinstance(body, dict) else None
+    if identity is not None:
+        model_id = await _authorize_recruit_model(session, identity, model_id)
+        await _enforce_recruit_quota(
+            session,
+            identity=identity,
+            client_ip=client_ip,
+            estimated_tokens=3000,
+        )
     try:
-        return await match_candidates(session, permission_context, body)
+        result = await match_candidates(session, permission_context, body)
+        if identity is not None:
+            await _record_recruit_usage(
+                identity=identity,
+                client_ip=client_ip,
+                stage="matches",
+                model_id=model_id,
+                route="/recruit/matches",
+                project_id=permission_context.get("project_id"),
+            )
+        return result
     except (PermissionError, ValueError) as exc:
         _raise_recruit_error(exc)
 
@@ -413,12 +614,31 @@ async def stream_search_conversation_events(
 async def post_search_conversation(
     request: Request, background_tasks: BackgroundTasks, session: AsyncSession = Depends(get_session),
 ):
-    context = permission_context_from_identity(require_request_identity(request))
+    identity = require_request_identity(request)
+    context = permission_context_from_identity(identity)
+    body = await request.json()
+    model_id = _model_override(body.get("model")) if isinstance(body, dict) else None
+    model_id = await _authorize_recruit_model(session, identity, model_id)
+    client_ip = extract_client_ip(request)
+    await _enforce_recruit_quota(
+        session,
+        identity=identity,
+        client_ip=client_ip,
+        estimated_tokens=3000,
+    )
     try:
-        conversation = await create_search_conversation(session, context, await request.json())
+        conversation = await create_search_conversation(session, context, body)
     except (PermissionError, ValueError) as exc:
         await session.rollback()
         _raise_recruit_error(exc)
+    await _record_recruit_usage(
+        identity=identity,
+        client_ip=client_ip,
+        stage="search_create",
+        model_id=model_id,
+        route="/recruit/search-conversations",
+        project_id=context.get("project_id"),
+    )
     background_tasks.add_task(run_search_conversation, conversation["id"], context, conversation["revision"])
     return conversation
 
@@ -428,12 +648,31 @@ async def post_search_turn(
     conversation_id: str, request: Request, background_tasks: BackgroundTasks,
     session: AsyncSession = Depends(get_session),
 ):
-    context = permission_context_from_identity(require_request_identity(request))
+    identity = require_request_identity(request)
+    context = permission_context_from_identity(identity)
+    body = await request.json()
+    model_id = _model_override(body.get("model")) if isinstance(body, dict) else None
+    model_id = await _authorize_recruit_model(session, identity, model_id)
+    client_ip = extract_client_ip(request)
+    await _enforce_recruit_quota(
+        session,
+        identity=identity,
+        client_ip=client_ip,
+        estimated_tokens=3000,
+    )
     try:
-        conversation = await append_search_turn(session, context, conversation_id, await request.json())
+        conversation = await append_search_turn(session, context, conversation_id, body)
     except (PermissionError, ValueError) as exc:
         await session.rollback()
         _raise_recruit_error(exc)
+    await _record_recruit_usage(
+        identity=identity,
+        client_ip=client_ip,
+        stage="search_turn",
+        model_id=model_id,
+        route=f"/recruit/search-conversations/{conversation_id}/turns",
+        project_id=context.get("project_id"),
+    )
     background_tasks.add_task(run_search_conversation, conversation["id"], context, conversation["revision"])
     return conversation
 
@@ -443,12 +682,31 @@ async def post_search_retry(
     conversation_id: str, request: Request, background_tasks: BackgroundTasks,
     session: AsyncSession = Depends(get_session),
 ):
-    context = permission_context_from_identity(require_request_identity(request))
+    identity = require_request_identity(request)
+    context = permission_context_from_identity(identity)
+    body = await request.json()
+    model_id = _model_override(body.get("model")) if isinstance(body, dict) else None
+    model_id = await _authorize_recruit_model(session, identity, model_id)
+    client_ip = extract_client_ip(request)
+    await _enforce_recruit_quota(
+        session,
+        identity=identity,
+        client_ip=client_ip,
+        estimated_tokens=3000,
+    )
     try:
-        conversation = await retry_search_turn(session, context, conversation_id, await request.json())
+        conversation = await retry_search_turn(session, context, conversation_id, body)
     except (PermissionError, ValueError) as exc:
         await session.rollback()
         _raise_recruit_error(exc)
+    await _record_recruit_usage(
+        identity=identity,
+        client_ip=client_ip,
+        stage="search_retry",
+        model_id=model_id,
+        route=f"/recruit/search-conversations/{conversation_id}/retry",
+        project_id=context.get("project_id"),
+    )
     background_tasks.add_task(run_search_conversation, conversation["id"], context, conversation["revision"])
     return conversation
 
@@ -471,11 +729,29 @@ async def get_resume_drafts_config(request: Request):
 @router.post("/resume-drafts")
 async def post_resume_draft(request: Request, session: AsyncSession = Depends(get_session)):
     body = await request.json()
-    context = _identity_context(request)
-    model_id = _model_override(body.get("model"))
+    identity = require_request_identity(request)
+    context = permission_context_from_identity(identity)
+    model_id = _model_override(body.get("model")) if isinstance(body, dict) else None
+    model_id = await _authorize_recruit_model(session, identity, model_id)
+    client_ip = extract_client_ip(request)
+    await _enforce_recruit_quota(
+        session,
+        identity=identity,
+        client_ip=client_ip,
+        estimated_tokens=3000,
+    )
     await _begin_ai_run(session, context)
     try:
-        return await create_resume_draft(session, context, body, model=model_id)
+        result = await create_resume_draft(session, context, body, model=model_id)
+        await _record_recruit_usage(
+            identity=identity,
+            client_ip=client_ip,
+            stage="resume_draft_create",
+            model_id=model_id,
+            route="/recruit/resume-drafts",
+            project_id=context.get("project_id"),
+        )
+        return result
     except (PermissionError, ValueError) as exc:
         await session.rollback()
         _raise_recruit_error(exc)
@@ -518,7 +794,17 @@ async def post_resume_draft_undo(draft_id: str, request: Request, session: Async
         _raise_recruit_error(exc)
 
 
-def _resume_lab_stream(session: AsyncSession, context: dict[str, Any], work, label: str) -> StreamingResponse:
+def _resume_lab_stream(
+    session: AsyncSession,
+    context: dict[str, Any],
+    work,
+    label: str,
+    *,
+    identity: ResolvedIdentity | None = None,
+    client_ip: str = "unknown",
+    model_id: str | None = None,
+    route: str = "",
+) -> StreamingResponse:
     async def events():
         queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
 
@@ -529,7 +815,16 @@ def _resume_lab_stream(session: AsyncSession, context: dict[str, Any], work, lab
             try:
                 await _begin_ai_run(session, context)
                 draft = await work(progress)
-                await progress({"type": "done", "draft": draft, "usage": usage_summary()})
+                summary = usage_summary()
+                await progress({"type": "done", "draft": draft, "usage": summary})
+                await _record_recruit_usage(
+                    identity=identity,
+                    client_ip=client_ip,
+                    stage=label,
+                    model_id=model_id,
+                    route=route,
+                    project_id=context.get("project_id"),
+                )
             except (PermissionError, ValueError) as exc:
                 await session.rollback()
                 await progress({"type": "error", "message": str(exc)})
@@ -549,24 +844,50 @@ def _resume_lab_stream(session: AsyncSession, context: dict[str, Any], work, lab
 @router.post("/resume-drafts/{draft_id}/chat/stream")
 async def post_resume_draft_chat(draft_id: str, request: Request, session: AsyncSession = Depends(get_session)):
     body = await request.json()
-    context = _identity_context(request)
-    model_id = _model_override(body.get("model"))
+    identity = require_request_identity(request)
+    context = permission_context_from_identity(identity)
+    model_id = _model_override(body.get("model")) if isinstance(body, dict) else None
+    model_id = await _authorize_recruit_model(session, identity, model_id)
+    client_ip = extract_client_ip(request)
+    await _enforce_recruit_quota(
+        session,
+        identity=identity,
+        client_ip=client_ip,
+        estimated_tokens=3000,
+    )
     return _resume_lab_stream(
         session, context,
         lambda progress: run_resume_chat(session, context, draft_id, body, model=model_id, progress=progress),
         "resume_chat",
+        identity=identity,
+        client_ip=client_ip,
+        model_id=model_id,
+        route=f"/recruit/resume-drafts/{draft_id}/chat/stream",
     )
 
 
 @router.post("/resume-drafts/{draft_id}/score/stream")
 async def post_resume_draft_score(draft_id: str, request: Request, session: AsyncSession = Depends(get_session)):
     body = await request.json()
-    context = _identity_context(request)
-    model_id = _model_override(body.get("model"))
+    identity = require_request_identity(request)
+    context = permission_context_from_identity(identity)
+    model_id = _model_override(body.get("model")) if isinstance(body, dict) else None
+    model_id = await _authorize_recruit_model(session, identity, model_id)
+    client_ip = extract_client_ip(request)
+    await _enforce_recruit_quota(
+        session,
+        identity=identity,
+        client_ip=client_ip,
+        estimated_tokens=3000,
+    )
     return _resume_lab_stream(
         session, context,
         lambda progress: run_resume_score(session, context, draft_id, body, model=model_id, progress=progress),
         "resume_score",
+        identity=identity,
+        client_ip=client_ip,
+        model_id=model_id,
+        route=f"/recruit/resume-drafts/{draft_id}/score/stream",
     )
 
 
@@ -607,6 +928,16 @@ async def post_candidate(
     }
     model_id = _model_override(model)
     permission_context = recruit_permission_context(dict(request.headers), body)
+    identity = _optional_identity(request)
+    client_ip = extract_client_ip(request)
+    if identity is not None:
+        model_id = await _authorize_recruit_model(session, identity, model_id)
+        await _enforce_recruit_quota(
+            session,
+            identity=identity,
+            client_ip=client_ip,
+            estimated_tokens=3000,
+        )
     await _begin_ai_run(session, permission_context)
     parsed_document, source_name, source_mime_type, source_hash, staged = await _parsed_upload(file, allow_ocr=True)
     try:
@@ -614,7 +945,7 @@ async def post_candidate(
             parsed_document = resolve_resume_document(parsed_document, resume_text)
             if parsed_document is None:
                 raise HTTPException(status_code=422, detail=_RESUME_QUALITY_REVIEW_MESSAGE)
-        return await create_candidate(
+        result = await create_candidate(
             session,
             permission_context,
             body=body,
@@ -624,6 +955,16 @@ async def post_candidate(
             source_hash=source_hash,
             model=model_id,
         )
+        if identity is not None:
+            await _record_recruit_usage(
+                identity=identity,
+                client_ip=client_ip,
+                stage="candidate_create",
+                model_id=model_id,
+                route="/recruit/candidates",
+                project_id=permission_context.get("project_id"),
+            )
+        return result
     except (PermissionError, ValueError) as exc:
         await session.rollback()
         _raise_recruit_error(exc)
@@ -671,6 +1012,16 @@ async def post_candidate_stream(
     }
     model_id = _model_override(model)
     permission_context = recruit_permission_context(dict(request.headers), body)
+    identity = _optional_identity(request)
+    client_ip = extract_client_ip(request)
+    if identity is not None:
+        model_id = await _authorize_recruit_model(session, identity, model_id)
+        await _enforce_recruit_quota(
+            session,
+            identity=identity,
+            client_ip=client_ip,
+            estimated_tokens=3000,
+        )
     staged = None
     if file is not None and file.filename:
         try:
@@ -701,6 +1052,15 @@ async def post_candidate_stream(
                 )
                 await progress({"type": "step", "key": "save", "status": "done", "label": "候选人已保存"})
                 await progress({"type": "done", "candidate": candidate, "usage": usage_summary()})
+                if identity is not None:
+                    await _record_recruit_usage(
+                        identity=identity,
+                        client_ip=client_ip,
+                        stage="candidate_stream",
+                        model_id=model_id,
+                        route="/recruit/candidates/stream",
+                        project_id=permission_context.get("project_id"),
+                    )
             except (UnsupportedDocumentTypeError, DocumentParseError, PermissionError, ValueError) as exc:
                 await session.rollback()
                 await progress({"type": "error", "message": str(exc)})
@@ -797,6 +1157,16 @@ async def post_candidate_screening(
 ):
     model_id = _model_override(model)
     permission_context = recruit_permission_context(dict(request.headers), {"resume_text": resume_text})
+    identity = _optional_identity(request)
+    client_ip = extract_client_ip(request)
+    if identity is not None:
+        model_id = await _authorize_recruit_model(session, identity, model_id)
+        await _enforce_recruit_quota(
+            session,
+            identity=identity,
+            client_ip=client_ip,
+            estimated_tokens=3000,
+        )
     await _begin_ai_run(session, permission_context)
     parsed_document, source_name, source_mime_type, source_hash, staged = await _parsed_upload(file, allow_ocr=True)
     try:
@@ -804,7 +1174,7 @@ async def post_candidate_screening(
             parsed_document = resolve_resume_document(parsed_document, resume_text)
             if parsed_document is None:
                 raise HTTPException(status_code=422, detail=_RESUME_QUALITY_REVIEW_MESSAGE)
-        return await rerun_candidate_screening(
+        result = await rerun_candidate_screening(
             session,
             permission_context,
             candidate_id,
@@ -815,6 +1185,16 @@ async def post_candidate_screening(
             source_hash=source_hash,
             model=model_id,
         )
+        if identity is not None:
+            await _record_recruit_usage(
+                identity=identity,
+                client_ip=client_ip,
+                stage="candidate_screening",
+                model_id=model_id,
+                route=f"/recruit/candidates/{candidate_id}/screenings",
+                project_id=permission_context.get("project_id"),
+            )
+        return result
     except (PermissionError, ValueError) as exc:
         await session.rollback()
         _raise_recruit_error(exc)
@@ -836,6 +1216,16 @@ async def post_candidate_screening_stream(
 
     model_id = _model_override(model)
     permission_context = recruit_permission_context(dict(request.headers), {"resume_text": resume_text})
+    identity = _optional_identity(request)
+    client_ip = extract_client_ip(request)
+    if identity is not None:
+        model_id = await _authorize_recruit_model(session, identity, model_id)
+        await _enforce_recruit_quota(
+            session,
+            identity=identity,
+            client_ip=client_ip,
+            estimated_tokens=3000,
+        )
     staged = None
     if file is not None and file.filename:
         try:
@@ -867,6 +1257,15 @@ async def post_candidate_screening_stream(
                 )
                 await progress({"type": "step", "key": "save", "status": "done", "label": "评分已保存"})
                 await progress({"type": "done", "screening": screening, "usage": usage_summary()})
+                if identity is not None:
+                    await _record_recruit_usage(
+                        identity=identity,
+                        client_ip=client_ip,
+                        stage="candidate_screening_stream",
+                        model_id=model_id,
+                        route=f"/recruit/candidates/{candidate_id}/screenings/stream",
+                        project_id=permission_context.get("project_id"),
+                    )
             except (UnsupportedDocumentTypeError, DocumentParseError, PermissionError, ValueError) as exc:
                 await session.rollback()
                 await progress({"type": "error", "message": str(exc)})

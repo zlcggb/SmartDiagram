@@ -73,6 +73,72 @@ test("does not report guest or context-free calls to a personal ledger", async (
   assert.equal(calls, 0);
 });
 
+test("reports guest PPT usage with X-Guest-Id and client IP when guestId is present", async () => {
+  const requests: Array<{ url: string; init: RequestInit }> = [];
+  const reporter = createModelUsageReporter({
+    baseUrl: "http://billing.local",
+    internalSecret: "shared-secret",
+    fetcher: async (url, init) => {
+      requests.push({ url: String(url), init: init ?? {} });
+      return new Response(JSON.stringify({ created: true }), { status: 200 }) as never;
+    }
+  });
+
+  await runWithModelUsageContext({
+    guestId: "guest-123",
+    clientIp: "203.0.113.10",
+    projectId: "ppt-guest-1"
+  }, () => reporter(event));
+
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0]?.url, "http://billing.local/api/billing/model-usage-events");
+  const headers = new Headers(requests[0]?.init.headers);
+  assert.equal(headers.get("x-ppt-internal-secret"), "shared-secret");
+  assert.equal(headers.get("x-guest-id"), "guest-123");
+  assert.equal(headers.get("x-forwarded-for"), "203.0.113.10");
+  assert.equal(headers.get("x-user-id"), null);
+  assert.equal(headers.get("x-tenant-id"), null);
+  const body = JSON.parse(String(requests[0]?.init.body));
+  assert.equal(body.project_id, "ppt-guest-1");
+});
+
+test("omits X-Forwarded-For for guest usage when clientIp is absent and skips without secret", async () => {
+  const requests: Array<{ url: string; init: RequestInit }> = [];
+  const reporter = createModelUsageReporter({
+    baseUrl: "http://billing.local",
+    internalSecret: "shared-secret",
+    fetcher: async (url, init) => {
+      requests.push({ url: String(url), init: init ?? {} });
+      return new Response(JSON.stringify({ created: true }), { status: 200 }) as never;
+    }
+  });
+
+  await runWithModelUsageContext({
+    guestId: "guest-456",
+    projectId: "ppt-guest-2"
+  }, () => reporter(event));
+
+  assert.equal(requests.length, 1);
+  const headers = new Headers(requests[0]?.init.headers);
+  assert.equal(headers.get("x-guest-id"), "guest-456");
+  assert.equal(headers.get("x-forwarded-for"), null);
+
+  let noSecretCalls = 0;
+  const noSecretReporter = createModelUsageReporter({
+    baseUrl: "http://billing.local",
+    internalSecret: "",
+    fetcher: async () => {
+      noSecretCalls += 1;
+      return new Response("{}", { status: 200 }) as never;
+    }
+  });
+  await runWithModelUsageContext({
+    guestId: "guest-456",
+    clientIp: "203.0.113.10"
+  }, () => noSecretReporter(event));
+  assert.equal(noSecretCalls, 0);
+});
+
 test("reports with trusted service identity when the browser authorization is unavailable", async () => {
   const requests: Array<{ url: string; init: RequestInit }> = [];
   const reporter = createModelUsageReporter({

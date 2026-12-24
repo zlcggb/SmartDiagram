@@ -1042,7 +1042,8 @@ function AppShell() {
             item.href === "/recruit" ||
             item.href === "/ppt" ||
             item.href === "/video" ||
-            item.href === "/learn";
+            item.href === "/learn" ||
+            item.href === "/popup";
           const alreadyInSameModule = matchModulePath(location.pathname) === item.href;
           const targetHref = isRootModuleHref && !alreadyInSameModule
             ? resolveModuleRoute(item.href, useDesktopStore.getState().moduleLastRoutes)
@@ -1126,6 +1127,11 @@ function AppShell() {
         if (matchModulePath(location.pathname) !== "/learn") {
           navigate(resolveModuleRoute("/learn", useDesktopStore.getState().moduleLastRoutes));
         }
+      } else if (event.metaKey && key === "6") {
+        event.preventDefault();
+        if (matchModulePath(location.pathname) !== "/popup") {
+          navigate(resolveModuleRoute("/popup", useDesktopStore.getState().moduleLastRoutes));
+        }
       } else if (event.metaKey && key === "r" && context.area === "desktop") { event.preventDefault(); openWindow("recents"); }
       else if (event.metaKey && key === "n" && context.area === "diagram") { event.preventDefault(); runDiagramCommand("new-conversation"); }
       else if (event.metaKey && key === "o" && context.area === "diagram") { event.preventDefault(); runDiagramCommand("open-history"); }
@@ -1147,7 +1153,9 @@ function AppShell() {
         ? MODULE_ICONS["/video"]
         : context.area === "learn"
           ? MODULE_ICONS["/learn"]
-          : context.area === "ppt-home" || context.area === "ppt-project"
+          : context.area === "popup"
+            ? MODULE_ICONS["/popup"]
+            : context.area === "ppt-home" || context.area === "ppt-project"
             ? MODULE_ICONS["/ppt"]
             : FinderIcon;
   const menuBarArtworkSize = isDesktop ? 22 : 18;

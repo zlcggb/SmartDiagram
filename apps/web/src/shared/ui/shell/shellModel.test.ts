@@ -235,7 +235,7 @@ test("访客 Spotlight 只展示应用入口与登录命令", () => {
 
   assert.deepEqual(
     results.map((result) => result.kind),
-    ["app", "app", "app", "app", "shortcut", "shortcut", "login"]
+    ["app", "app", "app", "app", "app", "shortcut", "shortcut", "login"]
   );
   assert.equal(results.some((result) => result.title === "不应泄露"), false);
 });
@@ -260,9 +260,9 @@ test("空查询时应用在前，学习中心子入口与最近工作按顺序�
     conversations: []
   });
 
-  assert.deepEqual(results.slice(0, 4).map((result) => result.title), ["思维导图", "PPT 制作", "视频学习", "学习中心"]);
-  assert.deepEqual(results.slice(4, 6).map((result) => result.title), ["AI 开源项目日报", "团队项目分享"]);
-  assert.deepEqual(results.slice(6).map((result) => result.title), ["新绘图", "旧项目"]);
+  assert.deepEqual(results.slice(0, 5).map((result) => result.title), ["思维导图", "PPT 制作", "视频学习", "学习中心", "AI 立体书"]);
+  assert.deepEqual(results.slice(5, 7).map((result) => result.title), ["AI 开源项目日报", "团队项目分享"]);
+  assert.deepEqual(results.slice(7).map((result) => result.title), ["新绘图", "旧项目"]);
 });
 
 test("Spotlight 支持旧称学习路径与日报、分享直达检索", () => {

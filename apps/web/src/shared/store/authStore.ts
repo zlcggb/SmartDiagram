@@ -15,7 +15,36 @@ import {
   writeAuthSession,
   type AuthSession,
 } from '@/shared/store/auth';
-import { clearGuestSession, ensureGuestSession } from '@/shared/lib/config/guestSession';
+import { API_BASE } from '@/shared/lib/config/enterpriseContext';
+import {
+  clearGuestSession,
+  clearPendingClaimGuestToken,
+  ensureGuestSession,
+  readGuestSession,
+  readPendingClaimGuestToken,
+  stashPendingClaimGuestToken,
+} from '@/shared/lib/config/guestSession';
+
+async function claimPendingGuestAssets(accessToken: string): Promise<void> {
+  const guestToken = readPendingClaimGuestToken();
+  if (!guestToken || !accessToken) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/popup-books/claim-guest`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      credentials: 'include',
+      body: JSON.stringify({ guest_token: guestToken }),
+    });
+    if (res.ok || res.status === 400 || res.status === 401) {
+      clearPendingClaimGuestToken();
+    }
+  } catch {
+    // Ignore transient network errors so claiming can retry on next bootstrap/login.
+  }
+}
 
 interface PlatformAuthState {
   /** 当前登录会话；null = 访客模式（访客仍可使用基础功能） */
@@ -73,6 +102,7 @@ export const usePlatformAuth = create<PlatformAuthState>((set, get) => ({
     try {
       const refreshed = await validateAuthSession(session);
       set({ session: refreshed, checking: false });
+      void claimPendingGuestAssets(refreshed.access_token);
     } catch {
       clearAuthSession();
       try {
@@ -95,6 +125,7 @@ export const usePlatformAuth = create<PlatformAuthState>((set, get) => ({
       get().expiredPromptActive ||
       (typeof window !== 'undefined' && window.location.pathname !== '/');
     writeAuthSession(session);
+    stashPendingClaimGuestToken(readGuestSession()?.access_token);
     clearGuestSession();
     set({
       session,
@@ -104,6 +135,8 @@ export const usePlatformAuth = create<PlatformAuthState>((set, get) => ({
     });
     if (wasExpiredOrInSubModule && typeof window !== 'undefined' && window.location.pathname !== '/') {
       window.location.reload();
+    } else {
+      void claimPendingGuestAssets(session.access_token);
     }
   },
 

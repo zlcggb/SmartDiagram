@@ -3507,6 +3507,7 @@
 .mac-app-shell[data-area='recruit'] .mac-menu-bar,
 .mac-app-shell[data-area='video'] .mac-menu-bar,
 .mac-app-shell[data-area='learn'] .mac-menu-bar,
+.mac-app-shell[data-area='popup'] .mac-menu-bar,
 body.has-ppt-focus-mode .mac-menu-bar {
   display: none !important;
 }
@@ -3516,6 +3517,7 @@ body.has-ppt-focus-mode .mac-menu-bar {
 .mac-app-shell[data-area='recruit'] .mac-app-content,
 .mac-app-shell[data-area='video'] .mac-app-content,
 .mac-app-shell[data-area='learn'] .mac-app-content,
+.mac-app-shell[data-area='popup'] .mac-app-content,
 body.has-ppt-focus-mode .mac-app-content {
   top: 0 !important;
   inset: 0 0 0 !important;
@@ -3537,7 +3539,11 @@ body.has-ppt-focus-mode .mac-dock {
   .mac-app-shell[data-area='learn'] .mac-dock,
   .mac-app-shell[data-area='learn'] .mac-dock-peek,
   .mac-app-shell[data-area='learn'] .mac-dock-stage,
-  .mac-app-shell[data-area='learn'] .mac-dock-reveal-zone {
+  .mac-app-shell[data-area='learn'] .mac-dock-reveal-zone,
+  .mac-app-shell[data-area='popup'] .mac-dock,
+  .mac-app-shell[data-area='popup'] .mac-dock-peek,
+  .mac-app-shell[data-area='popup'] .mac-dock-stage,
+  .mac-app-shell[data-area='popup'] .mac-dock-reveal-zone {
     display: none !important;
   }
 }

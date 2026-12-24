@@ -1,6 +1,6 @@
 export type PptPrincipal =
   | { kind: "user"; tenantId: string; userId: string }
-  | { kind: "guest"; guestKey: string }
+  | { kind: "guest"; guestKey: string; guestId?: string }
   | { kind: "internal" };
 
 export interface ProjectOwnerRecord {

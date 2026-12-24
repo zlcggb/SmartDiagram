@@ -16,6 +16,7 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/ppt/*" element={null} />
           <Route path="/video/*" element={null} />
           <Route path="/learn/*" element={null} />
+          <Route path="/popup/*" element={null} />
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

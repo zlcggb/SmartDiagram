@@ -5,7 +5,7 @@
  * 接入新模块：在这里加一条记录 + 在路由里挂它的组件，无需改动导航与首页。
  */
 import type { LucideIcon } from 'lucide-react';
-import { BrainCircuit, GraduationCap, Presentation, UsersRound, Video } from 'lucide-react';
+import { BookOpen, BrainCircuit, GraduationCap, Presentation, UsersRound, Video } from 'lucide-react';
 
 export interface ModuleRegistration {
   /** 路由路径（如 /diagram），导航高亮以此为前缀匹配 */
@@ -108,6 +108,26 @@ export const moduleRegistry: ModuleRegistration[] = [
       gradientFrom: '#6366f1',
       gradientTo: '#8b5cf6',
       glowColor: 'rgba(99, 102, 241, 0.34)',
+    },
+  },
+  {
+    path: '/popup',
+    navLabel: 'AI 立体书',
+    title: 'AI 立体书',
+    tagline: '上传图片 · AI 自动分层 · 实时折纸 3D',
+    description:
+      '独立业务模块：上传照片或输入主题，AI 自动规划章节并生成透明立牌图层，支持本地交互抠图、手动调整景深热点与实时 24 折痕翻页。',
+    highlights: [
+      '真实 24 折痕 3D 翻页引擎',
+      '上传图片 + AI 自动规划分层',
+      '本地浏览器交互抠图与透明立牌',
+      '可视化调整位置、动效与热点故事',
+    ],
+    icon: BookOpen,
+    accent: {
+      gradientFrom: '#b45309',
+      gradientTo: '#9e3628',
+      glowColor: 'rgba(180, 83, 9, 0.34)',
     },
   },
 ];

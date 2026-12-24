@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   PptAuthError,
+  hashGuestId,
   hashGuestToken,
   resolvePptPrincipal
 } from "./pptPrincipal.js";
@@ -45,6 +46,29 @@ test("访客令牌被哈希后用作项目主体", async () => {
     guestKey: hashGuestToken(validGuestToken)
   });
   assert.notEqual(hashGuestToken(validGuestToken), validGuestToken);
+});
+
+test("认证服务返回访客身份时同时保留 guestKey 和 guestId", async () => {
+  const principal = await resolvePptPrincipal(
+    new Headers({ authorization: "Bearer guest-token" }),
+    {
+      authServiceUrl: "http://auth.test",
+      fetcher: async (input, init) => {
+        assert.equal(String(input), "http://auth.test/api/auth/me");
+        assert.equal(new Headers(init?.headers).get("authorization"), "Bearer guest-token");
+        return new Response(
+          JSON.stringify({ kind: "guest", guest: { id: "guest-verified-1" } }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+    }
+  );
+
+  assert.deepEqual(principal, {
+    kind: "guest",
+    guestKey: hashGuestId("guest-verified-1"),
+    guestId: "guest-verified-1"
+  });
 });
 
 test("缺少可信身份或无效 Bearer Token 时拒绝请求", async () => {

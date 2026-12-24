@@ -1,4 +1,4 @@
-export type ShellArea = "desktop" | "diagram" | "recruit" | "video" | "learn" | "ppt-home" | "ppt-project";
+export type ShellArea = "desktop" | "diagram" | "recruit" | "video" | "learn" | "popup" | "ppt-home" | "ppt-project";
 
 export type ShellAction =
   | "open-about"
@@ -142,6 +142,10 @@ function goMenu(context: ShellContext): ShellMenu {
       {
         ...navigateItem("go-learn", "学习中心", "/learn"),
         disabled: context.area === "learn"
+      },
+      {
+        ...navigateItem("go-popup", "AI 立体书", "/popup"),
+        disabled: context.area === "popup"
       }
     ]
   };
@@ -384,6 +388,14 @@ export function parseShellContext(pathname: string): ShellContext {
       pathname: normalizedPathname
     };
   }
+  if (normalizedPathname === "/popup" || normalizedPathname.startsWith("/popup/")) {
+    return {
+      area: "popup",
+      appName: "AI 立体书",
+      projectId: null,
+      pathname: normalizedPathname
+    };
+  }
   if (normalizedPathname === "/ppt" || normalizedPathname === "/ppt/") {
     return {
       area: "ppt-home",
@@ -530,6 +542,14 @@ export function buildSpotlightResults(
       subtitle: "AI 学习路径图谱、开源精选与团队知识工作台",
       keywords: ["AI 学习路径", "学习路径", "路线图", "知识图谱", "AI 导师"],
       href: "/learn"
+    },
+    {
+      id: "app-popup",
+      kind: "app",
+      title: "AI 立体书",
+      subtitle: "上传图片 + AI 自动分层生成 3D 立体翻页书",
+      keywords: ["立体书", "pop-up", "3D", "折纸", "绘本"],
+      href: "/popup"
     },
     {
       id: "learn-daily",

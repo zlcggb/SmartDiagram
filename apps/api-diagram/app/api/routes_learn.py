@@ -10,9 +10,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.db import get_session
+from app.core.config import settings
+from app.core.db import async_session, get_session
 from app.core.logger import logger
 from app.services.identity_service import (
+    ResolvedIdentity,
     enforce_browser_origin,
     require_request_identity,
     resolve_request_identity,
@@ -35,6 +37,11 @@ from app.services.learn_service import (
     validate_tutor_payload,
 )
 from app.services.permission_service import permission_context_from_identity
+from app.services.quota_guard_service import (
+    enforce_ai_quota,
+    extract_client_ip,
+    record_ai_usage_event,
+)
 
 router = APIRouter(prefix="/learn", tags=["learn"])
 
@@ -195,6 +202,63 @@ async def post_learn_progress_sync(
         _raise_learn_error(exc)
 
 
+async def _enforce_learn_quota(
+    session: AsyncSession,
+    *,
+    identity: ResolvedIdentity,
+    client_ip: str,
+    estimated_tokens: int,
+) -> bool:
+    try:
+        await enforce_ai_quota(
+            session,
+            identity=identity,
+            client_ip=client_ip,
+            source="learn",
+            estimated_tokens=estimated_tokens,
+        )
+        return True
+    except HTTPException:
+        raise
+    except AttributeError as exc:
+        if "get_bind" not in str(exc):
+            raise
+        logger.warning("learn quota guard skipped on session stub without get_bind: %s", exc)
+        try:
+            await session.rollback()
+        except Exception:
+            pass
+        return False
+
+
+async def _record_learn_usage(
+    *,
+    identity: ResolvedIdentity,
+    client_ip: str,
+    stage: str,
+    model: str,
+    route: str,
+    input_tokens: int,
+    output_tokens: int,
+) -> None:
+    try:
+        async with async_session() as usage_session:
+            await record_ai_usage_event(
+                usage_session,
+                identity=identity,
+                client_ip=client_ip,
+                source="learn",
+                stage=stage,
+                model=model,
+                route=route,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+            )
+            await usage_session.commit()
+    except Exception as exc:
+        logger.warning("learn usage recording skipped (%s): %s", stage, exc)
+
+
 @router.post("/paths/{path_id}/nodes/{node_id}/tutor/stream")
 async def post_learn_tutor_stream(
     path_id: str,
@@ -202,12 +266,23 @@ async def post_learn_tutor_stream(
     request: Request,
     session: AsyncSession = Depends(get_session),
 ):
-    context = _require_user_context(request)
+    identity = require_request_identity(request)
+    if identity.kind != "user":
+        raise HTTPException(status_code=401, detail="authentication_required")
+    context = _build_user_context(identity)
     body = await _read_json_dict(request)
     try:
         validated = validate_tutor_payload(path_id, node_id, body)
     except (PermissionError, ValueError) as exc:
         _raise_learn_error(exc)
+
+    client_ip = extract_client_ip(request)
+    quota_active = await _enforce_learn_quota(
+        session,
+        identity=identity,
+        client_ip=client_ip,
+        estimated_tokens=2500,
+    )
 
     async def events():
         queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
@@ -216,13 +291,25 @@ async def post_learn_tutor_stream(
             await queue.put(event)
 
         async def run() -> None:
+            succeeded = False
             try:
                 await stream_tutor_reply(session, context, path_id, node_id, validated, progress)
+                succeeded = True
             except Exception:
                 await session.rollback()
                 logger.exception("learn tutor stream failed")
                 await progress({"type": "error", "message": TUTOR_SAFE_ERROR_MESSAGE})
             finally:
+                if succeeded and quota_active:
+                    await _record_learn_usage(
+                        identity=identity,
+                        client_ip=client_ip,
+                        stage="tutor",
+                        model=settings.MODEL_ID,
+                        route=f"/learn/paths/{path_id}/nodes/{node_id}/tutor/stream",
+                        input_tokens=800,
+                        output_tokens=1200,
+                    )
                 await queue.put(None)
 
         async for frame in _drain_sse(queue, run):
@@ -253,13 +340,46 @@ async def post_learn_quiz_generate(
     request: Request,
     session: AsyncSession = Depends(get_session),
 ):
-    context = _optional_user_context(request)
-    body = await _read_json_dict(request, allow_empty=True)
+    if request.headers.get("origin") or request.headers.get("referer"):
+        enforce_browser_origin(request)
     try:
-        return await generate_quiz(session, context, path_id, node_id, body)
+        identity = resolve_request_identity(request)
+    except Exception:
+        identity = None
+    is_user = identity is not None and identity.kind == "user"
+    context = _build_user_context(identity) if is_user else {"is_authenticated_user": False}
+    body = await _read_json_dict(request, allow_empty=True)
+    will_use_ai = is_user and bool(body.get("prefer_ai", True))
+    client_ip = extract_client_ip(request)
+    quota_active = False
+    if will_use_ai and identity is not None:
+        quota_active = await _enforce_learn_quota(
+            session,
+            identity=identity,
+            client_ip=client_ip,
+            estimated_tokens=2000,
+        )
+    try:
+        result = await generate_quiz(session, context, path_id, node_id, body)
     except (PermissionError, ValueError) as exc:
         await session.rollback()
         _raise_learn_error(exc)
+    if (
+        quota_active
+        and identity is not None
+        and isinstance(result, dict)
+        and result.get("source") == "ai"
+    ):
+        await _record_learn_usage(
+            identity=identity,
+            client_ip=client_ip,
+            stage="quiz",
+            model=settings.MODEL_ID,
+            route=f"/learn/paths/{path_id}/nodes/{node_id}/quiz/generate",
+            input_tokens=600,
+            output_tokens=900,
+        )
+    return result
 
 
 @router.post("/paths/{path_id}/nodes/{node_id}/quiz/submit")

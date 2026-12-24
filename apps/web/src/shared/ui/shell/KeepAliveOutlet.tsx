@@ -18,6 +18,7 @@ import { PptModule } from "@/features/ppt/PptModule";
 import { RecruitModule } from "@/features/recruit/RecruitModule";
 import { VideoModule } from "@/features/video/VideoModule";
 import { LearnModule } from "@/features/learn/LearnModule";
+import { PopupBookModule } from "@/features/popup-book/PopupBookModule";
 import {
   KEEP_ALIVE_MODULES,
   matchModulePath,
@@ -30,7 +31,8 @@ const MODULE_COMPONENTS: Record<KeepAliveModulePath, ComponentType> = {
   "/recruit": RecruitModule,
   "/ppt": PptModule,
   "/video": VideoModule,
-  "/learn": LearnModule
+  "/learn": LearnModule,
+  "/popup": PopupBookModule
 };
 
 function parseRouteToLocation(route: string, fallbackKey: string): Location {

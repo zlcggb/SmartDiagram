@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { LearnAppIcon, MindmapAppIcon, RecruitAppIcon, SlidesAppIcon, VideoAppIcon } from "./MacOSIcons";
+import { LearnAppIcon, MindmapAppIcon, PopupBookAppIcon, RecruitAppIcon, SlidesAppIcon, VideoAppIcon } from "./MacOSIcons";
 
 /** 按模块路由路径取 SmartDiagram 的 macOS 风格 artwork。 */
 export const MODULE_ICONS: Record<string, ComponentType<{ size?: number }>> = {
@@ -7,5 +7,6 @@ export const MODULE_ICONS: Record<string, ComponentType<{ size?: number }>> = {
   "/recruit": RecruitAppIcon,
   "/ppt": SlidesAppIcon,
   "/video": VideoAppIcon,
-  "/learn": LearnAppIcon
+  "/learn": LearnAppIcon,
+  "/popup": PopupBookAppIcon
 };

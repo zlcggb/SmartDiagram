@@ -952,7 +952,12 @@ async def chat_stream(request: Request):
                                 )
                             )
                             await session.commit()
-                            raise HTTPException(status_code=402, detail=user_guard)
+                            status_code = (
+                                429
+                                if user_guard.get("reason") == "user_daily_call_quota_exceeded"
+                                else 402
+                            )
+                            raise HTTPException(status_code=status_code, detail=user_guard)
                 await session.commit()
         except HTTPException:
             raise

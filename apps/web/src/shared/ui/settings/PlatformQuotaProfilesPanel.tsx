@@ -10,12 +10,17 @@ export interface QuotaProfileRow {
   daily_token_limit: number;
   monthly_token_limit: number;
   monthly_cost_limit: number;
+  daily_ai_calls_limit: number;
+  daily_popup_books_limit: number;
   hard_limit_enabled: boolean;
 }
 
 export interface GuestQuotaSettings {
   max_uses_per_guest: number;
   max_uses_per_ip: number;
+  popup_book_max_uses_per_guest: number;
+  popup_book_max_uses_per_ip: number;
+  popup_book_max_chapters: number;
   window_seconds: number;
   daily_token_limit: number;
   monthly_token_limit: number;
@@ -31,12 +36,47 @@ interface PlatformQuotaProfilesPanelProps {
 const DEFAULT_GUEST_QUOTA: GuestQuotaSettings = {
   max_uses_per_guest: 5,
   max_uses_per_ip: 20,
+  popup_book_max_uses_per_guest: 1,
+  popup_book_max_uses_per_ip: 3,
+  popup_book_max_chapters: 1,
   window_seconds: 86400,
   daily_token_limit: 200000,
   monthly_token_limit: 2000000,
   monthly_cost_limit: 2,
   hard_limit_enabled: true,
 };
+
+function normalizeQuotaProfileRow(
+  row: Partial<QuotaProfileRow> & Pick<QuotaProfileRow, "profile_type" | "profile_key">
+): QuotaProfileRow {
+  return {
+    ...row,
+    daily_token_limit: row.daily_token_limit ?? 0,
+    monthly_token_limit: row.monthly_token_limit ?? 0,
+    monthly_cost_limit: row.monthly_cost_limit ?? 0,
+    daily_ai_calls_limit: row.daily_ai_calls_limit ?? 0,
+    daily_popup_books_limit: row.daily_popup_books_limit ?? 0,
+    hard_limit_enabled: row.hard_limit_enabled ?? true,
+  };
+}
+
+function normalizeGuestQuotaSettings(payload: Partial<GuestQuotaSettings>): GuestQuotaSettings {
+  const rawMaxChapters = payload.popup_book_max_chapters ?? DEFAULT_GUEST_QUOTA.popup_book_max_chapters;
+  return {
+    max_uses_per_guest: payload.max_uses_per_guest ?? DEFAULT_GUEST_QUOTA.max_uses_per_guest,
+    max_uses_per_ip: payload.max_uses_per_ip ?? DEFAULT_GUEST_QUOTA.max_uses_per_ip,
+    popup_book_max_uses_per_guest:
+      payload.popup_book_max_uses_per_guest ?? DEFAULT_GUEST_QUOTA.popup_book_max_uses_per_guest,
+    popup_book_max_uses_per_ip:
+      payload.popup_book_max_uses_per_ip ?? DEFAULT_GUEST_QUOTA.popup_book_max_uses_per_ip,
+    popup_book_max_chapters: Math.min(6, Math.max(1, Math.floor(rawMaxChapters))),
+    window_seconds: payload.window_seconds ?? DEFAULT_GUEST_QUOTA.window_seconds,
+    daily_token_limit: payload.daily_token_limit ?? DEFAULT_GUEST_QUOTA.daily_token_limit,
+    monthly_token_limit: payload.monthly_token_limit ?? DEFAULT_GUEST_QUOTA.monthly_token_limit,
+    monthly_cost_limit: payload.monthly_cost_limit ?? DEFAULT_GUEST_QUOTA.monthly_cost_limit,
+    hard_limit_enabled: payload.hard_limit_enabled ?? DEFAULT_GUEST_QUOTA.hard_limit_enabled,
+  };
+}
 
 function profileLabel(t: (key: string) => string, row: QuotaProfileRow): string {
   if (row.profile_type === "account_tier") {
@@ -81,6 +121,8 @@ function QuotaProfileTable({
               <th className="px-4 py-2 font-medium">{t("platform.quotaDailyTokens")}</th>
               <th className="px-4 py-2 font-medium">{t("platform.quotaMonthlyTokens")}</th>
               <th className="px-4 py-2 font-medium">{t("platform.quotaMonthlyCost")}</th>
+              <th className="px-4 py-2 font-medium">{t("platform.quotaDailyAiCalls")}</th>
+              <th className="px-4 py-2 font-medium">{t("platform.quotaDailyPopupBooks")}</th>
               <th className="px-4 py-2 font-medium">{t("platform.quotaHardLimit")}</th>
             </tr>
           </thead>
@@ -135,6 +177,36 @@ function QuotaProfileTable({
                   />
                 </td>
                 <td className="px-4 py-2">
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    disabled={saving}
+                    className={inputClass}
+                    value={row.daily_ai_calls_limit}
+                    onChange={(event) =>
+                      onChange(row.profile_type, row.profile_key, {
+                        daily_ai_calls_limit: Math.max(0, Math.floor(Number(event.target.value) || 0)),
+                      })
+                    }
+                  />
+                </td>
+                <td className="px-4 py-2">
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    disabled={saving}
+                    className={inputClass}
+                    value={row.daily_popup_books_limit}
+                    onChange={(event) =>
+                      onChange(row.profile_type, row.profile_key, {
+                        daily_popup_books_limit: Math.max(0, Math.floor(Number(event.target.value) || 0)),
+                      })
+                    }
+                  />
+                </td>
+                <td className="px-4 py-2">
                   <label className={`inline-flex items-center gap-1.5 ${mutedClass}`}>
                     <input
                       type="checkbox"
@@ -178,13 +250,22 @@ function GuestQuotaForm({
   const inputClass = `w-full rounded-md border px-2 py-1.5 text-[11px] tabular-nums ${
     isLight ? "border-slate-200 bg-white text-slate-700" : "border-slate-700 bg-slate-900 text-slate-200"
   }`;
-  const fields: Array<{ key: keyof GuestQuotaSettings; label: string; step?: number }> = [
-    { key: "max_uses_per_guest", label: t("platform.quotaGuestMaxUses") },
-    { key: "max_uses_per_ip", label: t("platform.quotaGuestMaxUsesIp") },
-    { key: "window_seconds", label: t("platform.quotaGuestWindow") },
-    { key: "daily_token_limit", label: t("platform.quotaDailyTokens") },
-    { key: "monthly_token_limit", label: t("platform.quotaMonthlyTokens") },
-    { key: "monthly_cost_limit", label: t("platform.quotaMonthlyCost"), step: 0.01 },
+  const fields: Array<{
+    key: keyof GuestQuotaSettings;
+    label: string;
+    step?: number;
+    min?: number;
+    max?: number;
+  }> = [
+    { key: "max_uses_per_guest", label: t("platform.quotaGuestMaxUses"), min: 0 },
+    { key: "max_uses_per_ip", label: t("platform.quotaGuestMaxUsesIp"), min: 0 },
+    { key: "popup_book_max_uses_per_guest", label: t("platform.quotaGuestPopupMaxUses"), min: 0 },
+    { key: "popup_book_max_uses_per_ip", label: t("platform.quotaGuestPopupMaxUsesIp"), min: 0 },
+    { key: "popup_book_max_chapters", label: t("platform.quotaGuestPopupMaxChapters"), min: 1, max: 6 },
+    { key: "window_seconds", label: t("platform.quotaGuestWindow"), min: 60 },
+    { key: "daily_token_limit", label: t("platform.quotaDailyTokens"), min: 0 },
+    { key: "monthly_token_limit", label: t("platform.quotaMonthlyTokens"), min: 0 },
+    { key: "monthly_cost_limit", label: t("platform.quotaMonthlyCost"), step: 0.01, min: 0 },
   ];
 
   return (
@@ -199,15 +280,21 @@ function GuestQuotaForm({
             {field.label}
             <input
               type="number"
-              min={0}
+              min={field.min ?? 0}
+              max={field.max}
               step={field.step ?? 1}
               disabled={saving}
               className={`mt-1 ${inputClass}`}
               value={guestQuota[field.key] as number}
               onChange={(event) => {
                 const raw = Number(event.target.value) || 0;
+                const minValue = field.min ?? 0;
+                const bounded = field.step
+                  ? Math.max(minValue, raw)
+                  : Math.max(minValue, Math.floor(raw));
+                const nextValue = typeof field.max === "number" ? Math.min(field.max, bounded) : bounded;
                 onChange({
-                  [field.key]: field.step ? Math.max(0, raw) : Math.max(field.key === "window_seconds" ? 60 : 0, raw),
+                  [field.key]: nextValue,
                 } as Partial<GuestQuotaSettings>);
               }}
             />
@@ -248,26 +335,18 @@ export function PlatformQuotaProfilesPanel({ open, isLight = true }: PlatformQuo
         fetch(`${API_BASE}/api/platform/guest-quota`, { headers: enterpriseHeaders() }),
       ]);
       const profilesPayload = (await profilesRes.json().catch(() => ({}))) as {
-        profiles?: QuotaProfileRow[];
+        profiles?: Array<Partial<QuotaProfileRow> & Pick<QuotaProfileRow, "profile_type" | "profile_key">>;
         detail?: string;
       };
-      const guestPayload = (await guestRes.json().catch(() => ({}))) as GuestQuotaSettings & { detail?: string };
+      const guestPayload = (await guestRes.json().catch(() => ({}))) as Partial<GuestQuotaSettings> & { detail?: string };
       if (!profilesRes.ok) {
         throw new Error(String(profilesPayload.detail || `HTTP ${profilesRes.status}`));
       }
       if (!guestRes.ok) {
         throw new Error(String(guestPayload.detail || `HTTP ${guestRes.status}`));
       }
-      setProfiles(profilesPayload.profiles || []);
-      setGuestQuota({
-        max_uses_per_guest: guestPayload.max_uses_per_guest ?? DEFAULT_GUEST_QUOTA.max_uses_per_guest,
-        max_uses_per_ip: guestPayload.max_uses_per_ip ?? DEFAULT_GUEST_QUOTA.max_uses_per_ip,
-        window_seconds: guestPayload.window_seconds ?? DEFAULT_GUEST_QUOTA.window_seconds,
-        daily_token_limit: guestPayload.daily_token_limit ?? DEFAULT_GUEST_QUOTA.daily_token_limit,
-        monthly_token_limit: guestPayload.monthly_token_limit ?? DEFAULT_GUEST_QUOTA.monthly_token_limit,
-        monthly_cost_limit: guestPayload.monthly_cost_limit ?? DEFAULT_GUEST_QUOTA.monthly_cost_limit,
-        hard_limit_enabled: guestPayload.hard_limit_enabled ?? DEFAULT_GUEST_QUOTA.hard_limit_enabled,
-      });
+      setProfiles((profilesPayload.profiles || []).map(normalizeQuotaProfileRow));
+      setGuestQuota(normalizeGuestQuotaSettings(guestPayload));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -309,26 +388,18 @@ export function PlatformQuotaProfilesPanel({ open, isLight = true }: PlatformQuo
         }),
       ]);
       const profilesPayload = (await profilesRes.json().catch(() => ({}))) as {
-        profiles?: QuotaProfileRow[];
+        profiles?: Array<Partial<QuotaProfileRow> & Pick<QuotaProfileRow, "profile_type" | "profile_key">>;
         detail?: string;
       };
-      const guestPayload = (await guestRes.json().catch(() => ({}))) as GuestQuotaSettings & { detail?: string };
+      const guestPayload = (await guestRes.json().catch(() => ({}))) as Partial<GuestQuotaSettings> & { detail?: string };
       if (!profilesRes.ok) {
         throw new Error(String(profilesPayload.detail || `HTTP ${profilesRes.status}`));
       }
       if (!guestRes.ok) {
         throw new Error(String(guestPayload.detail || `HTTP ${guestRes.status}`));
       }
-      setProfiles(profilesPayload.profiles || []);
-      setGuestQuota({
-        max_uses_per_guest: guestPayload.max_uses_per_guest,
-        max_uses_per_ip: guestPayload.max_uses_per_ip,
-        window_seconds: guestPayload.window_seconds,
-        daily_token_limit: guestPayload.daily_token_limit,
-        monthly_token_limit: guestPayload.monthly_token_limit,
-        monthly_cost_limit: guestPayload.monthly_cost_limit,
-        hard_limit_enabled: guestPayload.hard_limit_enabled,
-      });
+      setProfiles((profilesPayload.profiles || []).map(normalizeQuotaProfileRow));
+      setGuestQuota(normalizeGuestQuotaSettings(guestPayload));
       setNotice(t("platform.quotaProfilesSaved"));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

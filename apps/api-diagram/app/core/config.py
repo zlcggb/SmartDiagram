@@ -175,5 +175,12 @@ class Settings:
     LEARN_RADAR_LOCAL_OPEN_GENERATE: bool = os.getenv("LEARN_RADAR_LOCAL_OPEN_GENERATE", "true").lower() == "true"
     GITHUB_TOKEN: str = os.getenv("GITHUB_TOKEN", "").strip()
 
+    # AI Popup Book (/popup)
+    POPUP_BOOK_VLM_MODEL: str = os.getenv("POPUP_BOOK_VLM_MODEL", "").strip()
+    POPUP_BOOK_IMAGE_MODEL: str = (
+        os.getenv("POPUP_BOOK_IMAGE_MODEL", "").strip() or LEARN_RADAR_IMAGE_MODEL
+    )
+    POPUP_BOOK_DAILY_LIMIT: int = int(os.getenv("POPUP_BOOK_DAILY_LIMIT", "10"))
+
 
 settings = Settings()

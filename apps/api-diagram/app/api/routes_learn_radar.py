@@ -11,9 +11,13 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.db import get_session
+from app.core.db import async_session, get_session
 from app.core.logger import logger
-from app.services.identity_service import enforce_browser_origin, resolve_request_identity
+from app.services.identity_service import (
+    ResolvedIdentity,
+    enforce_browser_origin,
+    resolve_request_identity,
+)
 from app.services.learn_radar_collector import (
     RadarCollectorError,
     generate_live_daily_issue_stream,
@@ -50,6 +54,11 @@ from app.services.learn_radar_service import (
     validate_issue_date,
 )
 from app.services.object_storage import get_object_storage
+from app.services.quota_guard_service import (
+    enforce_ai_quota,
+    extract_client_ip,
+    record_ai_usage_event,
+)
 
 router = APIRouter(prefix="/learn/radar", tags=["learn-radar"])
 
@@ -207,6 +216,63 @@ async def get_radar_latest_issue(
         _raise_radar_error(exc)
 
 
+async def _enforce_radar_quota(
+    session: AsyncSession,
+    *,
+    identity: ResolvedIdentity,
+    client_ip: str,
+    estimated_tokens: int,
+) -> bool:
+    try:
+        await enforce_ai_quota(
+            session,
+            identity=identity,
+            client_ip=client_ip,
+            source="learn_radar",
+            estimated_tokens=estimated_tokens,
+        )
+        return True
+    except HTTPException:
+        raise
+    except AttributeError as exc:
+        if "get_bind" not in str(exc):
+            raise
+        logger.warning("learn radar quota guard skipped on session stub without get_bind: %s", exc)
+        try:
+            await session.rollback()
+        except Exception:
+            pass
+        return False
+
+
+async def _record_radar_usage(
+    *,
+    identity: ResolvedIdentity,
+    client_ip: str,
+    stage: str,
+    model: str,
+    route: str,
+    input_tokens: int,
+    output_tokens: int,
+) -> None:
+    try:
+        async with async_session() as usage_session:
+            await record_ai_usage_event(
+                usage_session,
+                identity=identity,
+                client_ip=client_ip,
+                source="learn_radar",
+                stage=stage,
+                model=model,
+                route=route,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+            )
+            await usage_session.commit()
+    except Exception as exc:
+        logger.warning("learn radar usage recording skipped (%s): %s", stage, exc)
+
+
 @router.post("/issues/generate/stream")
 async def post_radar_issue_generate_stream(
     request: Request,
@@ -260,8 +326,18 @@ async def post_radar_issue_generate_stream(
         raise HTTPException(status_code=422, detail="invalid_generate_images_count")
 
     actor_user_id = extract_user_id(actor_user) or None
+    client_ip = extract_client_ip(request)
+    quota_active = False
+    if identity is not None:
+        quota_active = await _enforce_radar_quota(
+            session,
+            identity=identity,
+            client_ip=client_ip,
+            estimated_tokens=6000,
+        )
 
     async def event_stream():
+        should_record_usage = False
         try:
             async for event in generate_live_daily_issue_stream(
                 session,
@@ -271,6 +347,8 @@ async def post_radar_issue_generate_stream(
                 generate_images_count=raw_img_count,
                 actor_user_id=actor_user_id,
             ):
+                if event.get("type") == "done" and not event.get("reused"):
+                    should_record_usage = True
                 yield f"data: {json.dumps(event, ensure_ascii=False, default=str)}\n\n"
         except RadarCollectorError as exc:
             await session.rollback()
@@ -297,6 +375,17 @@ async def post_radar_issue_generate_stream(
                 )
                 + "\n\n"
             )
+        finally:
+            if should_record_usage and quota_active and identity is not None:
+                await _record_radar_usage(
+                    identity=identity,
+                    client_ip=client_ip,
+                    stage="daily_issue",
+                    model=settings.MODEL_ID,
+                    route="/learn/radar/issues/generate/stream",
+                    input_tokens=4000,
+                    output_tokens=4000,
+                )
 
     return StreamingResponse(
         event_stream(),
@@ -376,7 +465,13 @@ async def post_radar_item_generate_image(
     request: Request,
     session: AsyncSession = Depends(get_session),
 ):
-    user = _require_user_identity(request)
+    enforce_browser_origin(request)
+    identity = resolve_request_identity(request)
+    if identity is None:
+        raise HTTPException(status_code=401, detail="authentication_required")
+    if identity.kind != "user" or not identity.user:
+        raise HTTPException(status_code=403, detail="login_required")
+    user = identity.user
     try:
         check_write_rate_limit("generate_image", _rate_limit_identifier(request, user))
         validated_date = validate_issue_date(issue_date)
@@ -393,13 +488,33 @@ async def post_radar_item_generate_image(
                 "cover_image_url": item["cover_image_url"],
                 "item": item,
             }
+        client_ip = extract_client_ip(request)
+        quota_active = False
+        if identity.kind == "user":
+            quota_active = await _enforce_radar_quota(
+                session,
+                identity=identity,
+                client_ip=client_ip,
+                estimated_tokens=1500,
+            )
         cover_url = await generate_and_store_item_image(item, validated_date)
-        return await update_issue_item_cover_image(
+        result = await update_issue_item_cover_image(
             session,
             validated_date,
             rank,
             cover_url,
         )
+        if quota_active:
+            await _record_radar_usage(
+                identity=identity,
+                client_ip=client_ip,
+                stage="item_image",
+                model=settings.LEARN_RADAR_IMAGE_MODEL,
+                route=f"/learn/radar/issues/{validated_date}/items/{rank}/generate-image",
+                input_tokens=200,
+                output_tokens=1200,
+            )
+        return result
     except (
         RadarRateLimitError,
         RadarValidationError,

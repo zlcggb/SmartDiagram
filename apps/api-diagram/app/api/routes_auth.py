@@ -46,7 +46,8 @@ from app.services.guest_session_service import (
     verify_guest_session_token,
 )
 from app.services.identity_service import enforce_browser_origin
-from app.services.budget_service import get_budget_metrics_snapshot
+from app.services.budget_service import evaluate_tenant_budget, get_budget_metrics_snapshot
+from app.services.user_quota_service import get_user_quota_snapshot
 
 router = APIRouter(tags=["auth"])
 
@@ -234,8 +235,13 @@ async def current_user(
         record = await touch_guest_session(session, str(guest["guest_id"]))
         if not record:
             raise HTTPException(status_code=401, detail="Guest session expired")
+        quota_settings = await get_guest_quota_settings(session)
         await session.commit()
-        quota = await get_guest_ai_quota_status(str(guest["guest_id"]), client_ip)
+        quota = await get_guest_ai_quota_status(
+            str(guest["guest_id"]),
+            client_ip,
+            quota_settings=quota_settings,
+        )
         return {
             "kind": "guest",
             "guest": serialize_public_guest(str(guest["guest_id"]), quota),
@@ -279,7 +285,13 @@ async def issue_guest_session(
 
     user_agent = str(request.headers.get("user-agent") or "")
     payload = await create_guest_session(session, ip=ip, user_agent=user_agent)
+    quota_settings = await get_guest_quota_settings(session)
     await session.commit()
+    payload["quota"] = await get_guest_ai_quota_status(
+        str(payload["guest_id"]),
+        ip,
+        quota_settings=quota_settings,
+    )
     return payload
 
 
@@ -319,6 +331,100 @@ async def current_user_billing(
         include_tenant_limits=True
     )
     return {"budget": budget}
+
+
+def build_user_popup_quota_summary(
+    snapshot: dict[str, Any],
+    *,
+    tenant_allowed: bool = True,
+    tenant_reason: str = "ok",
+) -> dict[str, Any]:
+    """Summarize a signed-in user's quota snapshot for popup-book creator panels."""
+
+    limits = snapshot.get("limits") or {}
+    usage = snapshot.get("usage") or {}
+    daily = usage.get("daily") or {}
+    monthly = usage.get("monthly") or {}
+
+    total = max(0, int(limits.get("daily_popup_books_limit") or 0))
+    used = max(0, int(daily.get("popup_books_used") or 0))
+    remaining = None if total <= 0 else max(0, total - used)
+    hard_limit = bool(limits.get("hard_limit_enabled"))
+
+    daily_calls_limit = max(0, int(limits.get("daily_ai_calls_limit") or 0))
+    daily_calls_used = max(0, int(daily.get("call_count") or 0))
+    daily_tokens_limit = max(0, int(limits.get("daily_token_limit") or 0))
+    daily_tokens_used = max(0, int(daily.get("total_tokens") or 0))
+    monthly_tokens_limit = max(0, int(limits.get("monthly_token_limit") or 0))
+    monthly_tokens_used = max(0, int(monthly.get("total_tokens") or 0))
+    monthly_cost_limit = max(0.0, float(limits.get("monthly_cost_limit") or 0.0))
+    monthly_cost_used = max(0.0, float(monthly.get("estimated_cost") or 0.0))
+
+    exhausted = False
+    exhausted_reason = ""
+    if not tenant_allowed:
+        exhausted = True
+        exhausted_reason = "本月团队 AI 预算已用完"
+        if tenant_reason and tenant_reason not in {"ok", "tenant_budget_exceeded"}:
+            exhausted_reason = "本月 AI 配额已用完"
+    elif hard_limit:
+        if total > 0 and used >= total:
+            exhausted = True
+            exhausted_reason = "今日立体书生成次数已用完，明天自动重置"
+        elif daily_calls_limit > 0 and daily_calls_used >= daily_calls_limit:
+            exhausted = True
+            exhausted_reason = "今日 AI 调用次数已用完，明天自动重置"
+        elif daily_tokens_limit > 0 and daily_tokens_used >= daily_tokens_limit:
+            exhausted = True
+            exhausted_reason = "今日 AI 额度已用完，明天自动重置"
+        elif monthly_tokens_limit > 0 and monthly_tokens_used >= monthly_tokens_limit:
+            exhausted = True
+            exhausted_reason = "本月 AI 配额已用完"
+        elif monthly_cost_limit > 0 and monthly_cost_used >= monthly_cost_limit:
+            exhausted = True
+            exhausted_reason = "本月 AI 费用额度已用完"
+
+    return {
+        "total": total,
+        "used": used,
+        "remaining": remaining,
+        "unlimited": bool(total <= 0 and not hard_limit),
+        "exhausted": exhausted,
+        "exhausted_reason": exhausted_reason,
+        "account_tier": str(limits.get("account_tier") or "standard"),
+        "daily_ai_calls_limit": daily_calls_limit,
+        "daily_ai_calls_used": daily_calls_used,
+        "monthly_cost_limit": monthly_cost_limit,
+        "monthly_cost_used": round(monthly_cost_used, 4),
+    }
+
+
+@router.get("/auth/me/quota")
+async def current_user_quota(
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+):
+    token_user, db_user = await _authenticated_db_user(request, session)
+    snapshot = await get_user_quota_snapshot(session, db_user)
+    tenant_allowed = True
+    tenant_reason = "ok"
+    try:
+        permission_context = user_to_permission_context(serialize_user(token_user))
+        tenant_guard = await evaluate_tenant_budget(
+            session,
+            permission_context,
+            {"estimated_total_tokens": 0, "estimated_cost": 0.0},
+        )
+        tenant_allowed = bool(tenant_guard.get("allowed", True))
+        tenant_reason = str(tenant_guard.get("reason") or "ok")
+    except Exception:
+        await session.rollback()
+    summary = build_user_popup_quota_summary(
+        snapshot,
+        tenant_allowed=tenant_allowed,
+        tenant_reason=tenant_reason,
+    )
+    return {"popup_book": summary, "snapshot": snapshot}
 
 
 @router.patch("/auth/me/profile")

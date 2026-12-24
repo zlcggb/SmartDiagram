@@ -1,0 +1,108 @@
+import type { PopupBookSpec } from './types';
+
+export const SAMPLE_POPUP_BOOK: PopupBookSpec = {
+  version: 1,
+  title: '纸上风雅',
+  subtitle: '江南烟雨 · 长安灯市',
+  theme: {
+    paper: '#dfd0aa',
+    ink: '#2d241b',
+    accent: '#c89749',
+    cover: '#1a2d27',
+  },
+  chapters: [
+    {
+      id: 'sample-jiangnan',
+      kicker: 'CHAPTER 01 / 02 · 示例章节',
+      title: '雨巷纸伞',
+      place: '姑苏水巷 · 清明烟雨',
+      desc: '全部由图层立牌构成：远山背景、跨页青石拱桥与执伞仕女随翻页沿 24 道折痕收拢。',
+      layers: [
+        {
+          id: 'jn-mountain',
+          name: '远山剪纸',
+          imageUrl: 'builtin:mountains',
+          x: 0,
+          depth: 0.08,
+          height: 2.35,
+          yaw: 0,
+          motion: 'none',
+          hotspot: {
+            title: '青绿远山',
+            body: '横跨书脊的宽幅剪纸背景层，引擎自动按 x=0 切分并随左右书页同步折合。',
+            meta: '图层类型：跨脊背景立牌',
+          },
+        },
+        {
+          id: 'jn-bridge',
+          name: '青石拱桥',
+          imageUrl: 'builtin:bridge',
+          x: 0.02,
+          depth: 0.45,
+          height: 1.55,
+          yaw: 0,
+          motion: 'none',
+          hotspot: {
+            title: '单孔青石拱桥',
+            body: '中景立牌层，位于书页中央，点击可查看或编辑位置、高度与热点故事。',
+            meta: '图层类型：中景立牌',
+          },
+        },
+        {
+          id: 'jn-lady',
+          name: '执伞仕女',
+          imageUrl: 'builtin:umbrella-lady',
+          x: -0.32,
+          depth: 0.78,
+          height: 1.72,
+          yaw: 0.14,
+          motion: 'sway',
+          hotspot: {
+            title: '执伞行人',
+            body: '前景透明立牌，带底部折叠折耳与背面三角卡纸立撑，静止时轻柔摇摆。',
+            meta: '图层类型：前景动效立牌',
+          },
+        },
+      ],
+    },
+    {
+      id: 'sample-changan',
+      kicker: 'CHAPTER 02 / 02 · 示例章节',
+      title: '上元灯市',
+      place: '长安朱雀坊 · 盛唐元夕',
+      desc: '翻到第二页，夜色城阙与提灯仕女立牌缓缓展开，体验通用图层引擎。',
+      layers: [
+        {
+          id: 'ca-skyline',
+          name: '夜色城阙',
+          imageUrl: 'builtin:night-skyline',
+          x: 0,
+          depth: 0.1,
+          height: 2.45,
+          yaw: 0,
+          motion: 'none',
+          hotspot: {
+            title: '长安城阙',
+            body: '替换任意透明 PNG 即可将此背景替换为你的旅行风景、历史建筑或插画。',
+            meta: '图层类型：跨脊背景立牌',
+          },
+        },
+        {
+          id: 'ca-lady',
+          name: '提灯仕女',
+          imageUrl: 'builtin:lantern-lady',
+          x: 0.28,
+          depth: 0.72,
+          height: 1.76,
+          yaw: -0.14,
+          motion: 'float',
+          hotspot: {
+            title: '提鱼灯仕女',
+            body: '支持上传照片在浏览器本地自动抠图，或由 AI 生图模型直接输出透明背景立牌。',
+            meta: '图层类型：前景动效立牌',
+          },
+        },
+      ],
+    },
+  ],
+};

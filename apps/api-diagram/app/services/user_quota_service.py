@@ -29,24 +29,32 @@ DEFAULT_TIER_QUOTAS: dict[str, dict[str, int | float | bool]] = {
         "daily_token_limit": 100_000,
         "monthly_token_limit": 1_000_000,
         "monthly_cost_limit": 1.0,
+        "daily_ai_calls_limit": 0,
+        "daily_popup_books_limit": 2,
         "hard_limit_enabled": True,
     },
     "standard": {
         "daily_token_limit": 500_000,
         "monthly_token_limit": 5_000_000,
         "monthly_cost_limit": 5.0,
+        "daily_ai_calls_limit": 0,
+        "daily_popup_books_limit": 10,
         "hard_limit_enabled": True,
     },
     "pro": {
         "daily_token_limit": 2_000_000,
         "monthly_token_limit": 20_000_000,
         "monthly_cost_limit": 25.0,
+        "daily_ai_calls_limit": 0,
+        "daily_popup_books_limit": 30,
         "hard_limit_enabled": True,
     },
     "enterprise": {
         "daily_token_limit": 0,
         "monthly_token_limit": 0,
         "monthly_cost_limit": 0.0,
+        "daily_ai_calls_limit": 0,
+        "daily_popup_books_limit": 0,
         "hard_limit_enabled": False,
     },
 }
@@ -56,18 +64,24 @@ DEFAULT_ROLE_QUOTAS: dict[str, dict[str, int | float | bool]] = {
         "daily_token_limit": 0,
         "monthly_token_limit": 0,
         "monthly_cost_limit": 0.0,
+        "daily_ai_calls_limit": 0,
+        "daily_popup_books_limit": 0,
         "hard_limit_enabled": False,
     },
     "admin": {
         "daily_token_limit": 0,
         "monthly_token_limit": 0,
         "monthly_cost_limit": 0.0,
+        "daily_ai_calls_limit": 0,
+        "daily_popup_books_limit": 0,
         "hard_limit_enabled": False,
     },
     "owner": {
         "daily_token_limit": 0,
         "monthly_token_limit": 0,
         "monthly_cost_limit": 0.0,
+        "daily_ai_calls_limit": 0,
+        "daily_popup_books_limit": 0,
         "hard_limit_enabled": False,
     },
 }
@@ -104,6 +118,37 @@ def _merge_limit_values(left: int | float, right: int | float) -> int | float:
     return min(left, right)
 
 
+def _default_profile_extra(profile_type: str, profile_key: str) -> dict[str, int]:
+    defaults = (
+        DEFAULT_TIER_QUOTAS.get(profile_key, {})
+        if profile_type == PROFILE_TYPE_TIER
+        else DEFAULT_ROLE_QUOTAS.get(profile_key, {})
+    )
+    return {
+        "daily_ai_calls_limit": int(defaults.get("daily_ai_calls_limit") or 0),
+        "daily_popup_books_limit": int(defaults.get("daily_popup_books_limit") or 0),
+    }
+
+
+def _profile_extra_limits(row: PlatformQuotaProfile) -> dict[str, int]:
+    extra = row.settings_json if isinstance(row.settings_json, dict) else {}
+    defaults = _default_profile_extra(row.profile_type, row.profile_key)
+    raw_calls = extra.get("daily_ai_calls_limit")
+    raw_popup = extra.get("daily_popup_books_limit")
+    try:
+        daily_calls = max(0, int(raw_calls)) if raw_calls is not None else defaults["daily_ai_calls_limit"]
+    except (TypeError, ValueError):
+        daily_calls = defaults["daily_ai_calls_limit"]
+    try:
+        daily_popup = max(0, int(raw_popup)) if raw_popup is not None else defaults["daily_popup_books_limit"]
+    except (TypeError, ValueError):
+        daily_popup = defaults["daily_popup_books_limit"]
+    return {
+        "daily_ai_calls_limit": daily_calls,
+        "daily_popup_books_limit": daily_popup,
+    }
+
+
 def merge_quota_limits(
     tier_limits: dict[str, Any] | None,
     role_limits: dict[str, Any] | None,
@@ -122,17 +167,34 @@ def merge_quota_limits(
         float(tier.get("monthly_cost_limit") or 0.0),
         float(role.get("monthly_cost_limit") or 0.0),
     )
+    daily_ai_calls = _merge_limit_values(
+        int(tier.get("daily_ai_calls_limit") or 0),
+        int(role.get("daily_ai_calls_limit") or 0),
+    )
+    daily_popup_books = _merge_limit_values(
+        int(tier.get("daily_popup_books_limit") or 0),
+        int(role.get("daily_popup_books_limit") or 0),
+    )
     hard = bool(tier.get("hard_limit_enabled")) or bool(role.get("hard_limit_enabled"))
-    has_any_limit = daily > 0 or monthly_tokens > 0 or monthly_cost > 0
+    has_any_limit = (
+        daily > 0
+        or monthly_tokens > 0
+        or monthly_cost > 0
+        or daily_ai_calls > 0
+        or daily_popup_books > 0
+    )
     return {
         "daily_token_limit": int(daily),
         "monthly_token_limit": int(monthly_tokens),
         "monthly_cost_limit": float(monthly_cost),
+        "daily_ai_calls_limit": int(daily_ai_calls),
+        "daily_popup_books_limit": int(daily_popup_books),
         "hard_limit_enabled": hard and has_any_limit,
     }
 
 
 def serialize_quota_profile(row: PlatformQuotaProfile) -> dict[str, Any]:
+    extra = _profile_extra_limits(row)
     return {
         "id": row.id,
         "profile_type": row.profile_type,
@@ -140,6 +202,8 @@ def serialize_quota_profile(row: PlatformQuotaProfile) -> dict[str, Any]:
         "daily_token_limit": row.daily_token_limit,
         "monthly_token_limit": row.monthly_token_limit,
         "monthly_cost_limit": row.monthly_cost_limit,
+        "daily_ai_calls_limit": extra["daily_ai_calls_limit"],
+        "daily_popup_books_limit": extra["daily_popup_books_limit"],
         "hard_limit_enabled": row.hard_limit_enabled,
         "updated_at": row.updated_at.isoformat() if row.updated_at else "",
     }
@@ -170,6 +234,10 @@ async def ensure_default_quota_profiles(session: AsyncSession) -> int:
                 monthly_token_limit=int(item["monthly_token_limit"]),
                 monthly_cost_limit=float(item["monthly_cost_limit"]),
                 hard_limit_enabled=bool(item["hard_limit_enabled"]),
+                settings_json={
+                    "daily_ai_calls_limit": int(item.get("daily_ai_calls_limit") or 0),
+                    "daily_popup_books_limit": int(item.get("daily_popup_books_limit") or 0),
+                },
                 created_at=now,
                 updated_at=now,
             )
@@ -204,10 +272,13 @@ async def _load_profile_map(session: AsyncSession) -> dict[tuple[str, str], Plat
 def _profile_limits(row: PlatformQuotaProfile | None) -> dict[str, Any] | None:
     if not row:
         return None
+    extra = _profile_extra_limits(row)
     return {
         "daily_token_limit": row.daily_token_limit,
         "monthly_token_limit": row.monthly_token_limit,
         "monthly_cost_limit": row.monthly_cost_limit,
+        "daily_ai_calls_limit": extra["daily_ai_calls_limit"],
+        "daily_popup_books_limit": extra["daily_popup_books_limit"],
         "hard_limit_enabled": row.hard_limit_enabled,
     }
 
@@ -259,6 +330,26 @@ async def get_user_usage_totals(
     return _combine_totals(_event_totals(events), _agent_run_totals(runs))
 
 
+async def _count_user_daily_popup_books(
+    session: AsyncSession,
+    user_id: str,
+    *,
+    now: datetime,
+) -> int:
+    try:
+        from app.models.popup_book import PopupBookGenerationLog
+
+        cutoff = now - timedelta(hours=24)
+        result = await session.execute(
+            select(func.count(PopupBookGenerationLog.id))
+            .where(PopupBookGenerationLog.user_id == user_id)
+            .where(PopupBookGenerationLog.created_at >= cutoff)
+        )
+        return int(result.scalar_one() or 0)
+    except Exception:
+        return 0
+
+
 async def get_user_quota_snapshot(
     session: AsyncSession,
     user: User,
@@ -289,6 +380,8 @@ async def get_user_quota_snapshot(
 
     monthly_tokens = int(monthly_usage.get("total_tokens") or 0)
     daily_tokens = int(daily_usage.get("total_tokens") or 0)
+    daily_call_count = int(daily_usage.get("call_count") or 0)
+    daily_popup_books_used = await _count_user_daily_popup_books(session, user.id, now=current)
     monthly_cost = float(monthly_usage.get("estimated_cost") or 0.0)
 
     return {
@@ -296,6 +389,8 @@ async def get_user_quota_snapshot(
         "usage": {
             "daily": {
                 "period": day_period,
+                "call_count": daily_call_count,
+                "popup_books_used": daily_popup_books_used,
                 "total_tokens": daily_tokens,
                 "estimated_cost": float(daily_usage.get("estimated_cost") or 0.0),
             },
@@ -309,6 +404,11 @@ async def get_user_quota_snapshot(
             "daily_tokens": _limit_remaining(limits["daily_token_limit"], daily_tokens),
             "monthly_tokens": _limit_remaining(limits["monthly_token_limit"], monthly_tokens),
             "monthly_cost": _limit_remaining(limits["monthly_cost_limit"], monthly_cost),
+            "daily_ai_calls": _limit_remaining(limits["daily_ai_calls_limit"], daily_call_count),
+            "daily_popup_books": _limit_remaining(
+                limits["daily_popup_books_limit"],
+                daily_popup_books_used,
+            ),
         },
     }
 
@@ -328,6 +428,8 @@ def _validate_profile_payload(item: dict[str, Any]) -> dict[str, Any]:
         "daily_token_limit": max(0, int(item.get("daily_token_limit") or 0)),
         "monthly_token_limit": max(0, int(item.get("monthly_token_limit") or 0)),
         "monthly_cost_limit": max(0.0, float(item.get("monthly_cost_limit") or 0.0)),
+        "daily_ai_calls_limit": max(0, int(item.get("daily_ai_calls_limit") or 0)),
+        "daily_popup_books_limit": max(0, int(item.get("daily_popup_books_limit") or 0)),
         "hard_limit_enabled": bool(item.get("hard_limit_enabled", True)),
     }
 
@@ -347,20 +449,33 @@ async def batch_upsert_quota_profiles(
         normalized = _validate_profile_payload(raw)
         key = (normalized["profile_type"], normalized["profile_key"])
         updated_keys.add(key)
+        extra_payload = {
+            "daily_ai_calls_limit": normalized["daily_ai_calls_limit"],
+            "daily_popup_books_limit": normalized["daily_popup_books_limit"],
+        }
         existing = profile_map.get(key)
         if existing:
             existing.daily_token_limit = normalized["daily_token_limit"]
             existing.monthly_token_limit = normalized["monthly_token_limit"]
             existing.monthly_cost_limit = normalized["monthly_cost_limit"]
             existing.hard_limit_enabled = normalized["hard_limit_enabled"]
+            next_settings = dict(existing.settings_json) if isinstance(existing.settings_json, dict) else {}
+            next_settings.update(extra_payload)
+            existing.settings_json = next_settings
             existing.updated_at = now
         else:
             session.add(
                 PlatformQuotaProfile(
                     id=new_id(),
+                    profile_type=normalized["profile_type"],
+                    profile_key=normalized["profile_key"],
+                    daily_token_limit=normalized["daily_token_limit"],
+                    monthly_token_limit=normalized["monthly_token_limit"],
+                    monthly_cost_limit=normalized["monthly_cost_limit"],
+                    hard_limit_enabled=normalized["hard_limit_enabled"],
+                    settings_json=extra_payload,
                     created_at=now,
                     updated_at=now,
-                    **normalized,
                 )
             )
 
@@ -374,6 +489,8 @@ async def evaluate_user_budget(
     runtime_guard: dict[str, Any],
     *,
     now: datetime | None = None,
+    is_popup_book: bool = False,
+    check_only: bool = False,
 ) -> dict[str, Any]:
     """Check whether a registered user can run under tier/role quota profiles."""
 
@@ -385,6 +502,11 @@ async def evaluate_user_budget(
             "reason": "user_quota_unlimited",
             **snapshot,
         }
+
+    daily_call_count = int(snapshot["usage"]["daily"].get("call_count") or 0)
+    daily_popup_books_used = int(snapshot["usage"]["daily"].get("popup_books_used") or 0)
+    daily_call_limit = int(limits.get("daily_ai_calls_limit") or 0)
+    daily_popup_limit = int(limits.get("daily_popup_books_limit") or 0)
 
     projected_daily_tokens = int(snapshot["usage"]["daily"]["total_tokens"]) + int(
         runtime_guard.get("estimated_total_tokens") or 0
@@ -398,6 +520,12 @@ async def evaluate_user_budget(
         8,
     )
 
+    daily_call_exceeded = daily_call_limit > 0 and (
+        daily_call_count >= daily_call_limit if not check_only else daily_call_count >= daily_call_limit
+    )
+    daily_popup_exceeded = (
+        is_popup_book and daily_popup_limit > 0 and daily_popup_books_used >= daily_popup_limit
+    )
     daily_exceeded = (
         limits["daily_token_limit"] > 0
         and projected_daily_tokens > limits["daily_token_limit"]
@@ -411,9 +539,19 @@ async def evaluate_user_budget(
         and projected_monthly_cost > limits["monthly_cost_limit"]
     )
 
-    allowed = not (daily_exceeded or monthly_token_exceeded or monthly_cost_exceeded)
+    allowed = not (
+        daily_popup_exceeded
+        or daily_call_exceeded
+        or daily_exceeded
+        or monthly_token_exceeded
+        or monthly_cost_exceeded
+    )
     reason = "ok"
-    if daily_exceeded:
+    if daily_popup_exceeded:
+        reason = "user_popup_daily_limit_exceeded"
+    elif daily_call_exceeded:
+        reason = "user_daily_call_quota_exceeded"
+    elif daily_exceeded:
         reason = "user_daily_token_quota_exceeded"
     elif monthly_token_exceeded:
         reason = "user_monthly_token_quota_exceeded"
@@ -427,6 +565,8 @@ async def evaluate_user_budget(
             "daily_tokens": projected_daily_tokens,
             "monthly_tokens": projected_monthly_tokens,
             "monthly_cost": projected_monthly_cost,
+            "daily_ai_calls": daily_call_count,
+            "daily_popup_books": daily_popup_books_used,
         },
         **snapshot,
     }

@@ -266,3 +266,47 @@ export function LearnAppIconMark({
     </svg>
   );
 }
+
+export function PopupBookAppIconMark({
+  size = 60,
+  width,
+  height,
+  ...props
+}: AppIconMarkProps) {
+  const uid = useId().replace(/:/g, "");
+  const bgId = `popup-bg-${uid}`;
+  const glossId = `popup-gloss-${uid}`;
+  return (
+    <svg
+      viewBox="0 0 120 120"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      width={width ?? size}
+      height={height ?? size}
+      aria-hidden="true"
+      focusable="false"
+      {...props}
+    >
+      <defs>
+        <linearGradient id={bgId} x1="14" y1="8" x2="106" y2="114" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#9E3628" />
+          <stop offset="1" stopColor="#5C2017" />
+        </linearGradient>
+        <linearGradient id={glossId} x1="60" y1="4" x2="60" y2="62" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FFFFFF" stopOpacity="0.24" />
+          <stop offset="1" stopColor="#FFFFFF" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <rect x="4" y="4" width="112" height="112" rx="27" fill={`url(#${bgId})`} />
+      <rect x="4" y="4" width="112" height="112" rx="27" fill={`url(#${glossId})`} />
+      {/* Open pop-up book base */}
+      <path d="M22 82L60 92L98 82L92 64L60 72L28 64L22 82Z" fill="#EADBC0" stroke="#7A5A32" strokeWidth="2.5" strokeLinejoin="round" />
+      <path d="M60 72V92" stroke="#9C784C" strokeWidth="2.5" />
+      {/* Popped-up center paper layer */}
+      <path d="M40 67L52 38L60 49L68 34L80 67L60 72L40 67Z" fill="#F8EED8" stroke="#8C6B43" strokeWidth="2" strokeLinejoin="round" />
+      <path d="M52 38L60 72L68 34" stroke="#D4A353" strokeWidth="1.8" strokeDasharray="3 3" />
+      {/* Sun / Seal */}
+      <circle cx="60" cy="27" r="7" fill="#EFD08E" />
+    </svg>
+  );
+}

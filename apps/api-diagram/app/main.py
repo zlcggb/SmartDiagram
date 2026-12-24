@@ -15,6 +15,7 @@ from app.api.routes_knowledge import router as knowledge_router
 from app.api.routes_learn import router as learn_router
 from app.api.routes_learn_radar import router as learn_radar_router
 from app.api.routes_models import router as models_router
+from app.api.routes_popup_book import router as popup_book_router
 from app.api.routes_preferences import router as preferences_router
 from app.api.routes_platform_admin import router as platform_admin_router
 from app.api.routes_pricing import router as pricing_router
@@ -51,6 +52,7 @@ app.include_router(recruit_router, prefix=settings.API_PREFIX)
 app.include_router(talent_router, prefix=settings.API_PREFIX)
 app.include_router(learn_router, prefix=settings.API_PREFIX)
 app.include_router(learn_radar_router, prefix=settings.API_PREFIX)
+app.include_router(popup_book_router, prefix=settings.API_PREFIX)
 app.include_router(models_router, prefix=settings.API_PREFIX)
 
 

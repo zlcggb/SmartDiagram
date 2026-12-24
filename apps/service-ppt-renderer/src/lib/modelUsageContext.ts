@@ -4,6 +4,8 @@ export interface ModelUsageContext {
   authorization?: string;
   tenantId?: string;
   userId?: string;
+  guestId?: string;
+  clientIp?: string;
   projectId?: string;
   slideId?: string;
   outputSummary?: string;

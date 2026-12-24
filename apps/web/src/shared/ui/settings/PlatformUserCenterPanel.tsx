@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   BarChart3,
+  BookOpen,
   Building2,
   Coins,
   Gauge,
@@ -11,6 +12,7 @@ import {
   RefreshCw,
   ShieldCheck,
   ShieldOff,
+  Sparkles,
   UserRound,
   Users,
   Workflow,
@@ -25,6 +27,8 @@ interface PlatformGuestStats {
   ai_calls: number;
   diagram_calls: number;
   ppt_calls: number;
+  popup_book_calls?: number;
+  other_ai_calls?: number;
   estimated_total_tokens: number;
   estimated_cost: number;
 }
@@ -61,10 +65,17 @@ interface PlatformUserQuotaSnapshot {
     daily_token_limit?: number;
     monthly_token_limit?: number;
     monthly_cost_limit?: number;
+    daily_ai_calls_limit?: number;
+    daily_popup_books_limit?: number;
     hard_limit_enabled?: boolean;
   };
   usage?: {
-    daily?: { total_tokens?: number; estimated_cost?: number };
+    daily?: {
+      total_tokens?: number;
+      estimated_cost?: number;
+      call_count?: number;
+      popup_books_used?: number;
+    };
     monthly?: { total_tokens?: number; estimated_cost?: number };
   };
   remaining?: {
@@ -78,6 +89,9 @@ interface PlatformUserStats {
   total_runs: number;
   total_conversations: number;
   total_diagrams: number;
+  total_popup_books?: number;
+  popup_book_calls?: number;
+  other_ai_calls?: number;
   estimated_input_tokens: number;
   estimated_output_tokens: number;
   estimated_total_tokens: number;
@@ -596,7 +610,7 @@ export default function PlatformUserCenterPanel({
 
               {user.quota ? (
                 <div
-                  className={`grid grid-cols-1 gap-2 border-b px-4 py-3 text-[11px] sm:grid-cols-3 ${
+                  className={`grid grid-cols-1 gap-2 border-b px-4 py-3 text-[11px] sm:grid-cols-2 lg:grid-cols-4 ${
                     isLight ? "border-slate-100 bg-slate-50/40" : "border-slate-800 bg-slate-900/20"
                   }`}
                 >
@@ -606,6 +620,16 @@ export default function PlatformUserCenterPanel({
                       {formatQuotaUsage(
                         user.quota.usage?.daily?.total_tokens ?? 0,
                         user.quota.limits?.daily_token_limit,
+                        t("platform.quotaUnlimited")
+                      )}
+                    </div>
+                  </div>
+                  <div className={mutedClass}>
+                    <div>{t("platform.quotaPopupDailyUsage")}</div>
+                    <div className={`mt-0.5 font-medium tabular-nums ${isLight ? "text-slate-700" : "text-slate-200"}`}>
+                      {formatQuotaUsage(
+                        user.quota.usage?.daily?.popup_books_used ?? 0,
+                        user.quota.limits?.daily_popup_books_limit,
                         t("platform.quotaUnlimited")
                       )}
                     </div>
@@ -633,10 +657,13 @@ export default function PlatformUserCenterPanel({
                 </div>
               ) : null}
 
-              <div className="grid grid-cols-2 gap-px px-4 py-3 sm:grid-cols-4 xl:grid-cols-8">
+              <div className="grid grid-cols-2 gap-x-2 gap-y-3 px-4 py-3 sm:grid-cols-4 xl:grid-cols-6">
                 <StatCell mutedClass={mutedClass} isLight={isLight} label={t("users.runs")} value={compact(user.stats.total_runs)} icon={<Workflow className="h-3 w-3" />} tone="blue" />
                 <StatCell mutedClass={mutedClass} isLight={isLight} label={t("users.conversations")} value={compact(user.stats.total_conversations)} icon={<MessageSquare className="h-3 w-3" />} tone="cyan" />
                 <StatCell mutedClass={mutedClass} isLight={isLight} label={t("users.diagrams")} value={compact(user.stats.total_diagrams)} icon={<BarChart3 className="h-3 w-3" />} tone="violet" />
+                <StatCell mutedClass={mutedClass} isLight={isLight} label={t("platform.statPopupBooks")} value={compact(user.stats.total_popup_books ?? 0)} icon={<BookOpen className="h-3 w-3" />} tone="violet" />
+                <StatCell mutedClass={mutedClass} isLight={isLight} label={t("platform.statPopupBookCalls")} value={compact(user.stats.popup_book_calls ?? 0)} icon={<BookOpen className="h-3 w-3" />} tone="pink" />
+                <StatCell mutedClass={mutedClass} isLight={isLight} label={t("platform.statOtherAiCalls")} value={compact(user.stats.other_ai_calls ?? 0)} icon={<Sparkles className="h-3 w-3" />} tone="cyan" />
                 <StatCell mutedClass={mutedClass} isLight={isLight} label={t("platform.pptCalls")} value={compact(user.stats.ppt_model_calls)} icon={<Presentation className="h-3 w-3" />} tone="pink" />
                 <StatCell mutedClass={mutedClass} isLight={isLight} label={t("platform.pptTokens")} value={compact(user.stats.ppt_total_tokens)} icon={<Gauge className="h-3 w-3" />} tone="amber" />
                 <StatCell mutedClass={mutedClass} isLight={isLight} label={t("users.inputTokens")} value={compact(user.stats.estimated_input_tokens)} icon={<Gauge className="h-3 w-3" />} tone="orange" />
@@ -689,10 +716,11 @@ export default function PlatformUserCenterPanel({
                   </div>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-px px-4 py-3 sm:grid-cols-4 xl:grid-cols-6">
+              <div className="grid grid-cols-2 gap-px px-4 py-3 sm:grid-cols-4 xl:grid-cols-7">
                 <StatCell mutedClass={mutedClass} isLight={isLight} label={t("platform.guestAiCalls")} value={compact(guestItem.stats.ai_calls)} icon={<Workflow className="h-3 w-3" />} tone="blue" />
                 <StatCell mutedClass={mutedClass} isLight={isLight} label={t("users.runs")} value={compact(guestItem.stats.diagram_calls)} icon={<BarChart3 className="h-3 w-3" />} tone="violet" />
                 <StatCell mutedClass={mutedClass} isLight={isLight} label={t("platform.pptCalls")} value={compact(guestItem.stats.ppt_calls)} icon={<Presentation className="h-3 w-3" />} tone="pink" />
+                <StatCell mutedClass={mutedClass} isLight={isLight} label={t("platform.statPopupBookCalls")} value={compact(guestItem.stats.popup_book_calls ?? 0)} icon={<BookOpen className="h-3 w-3" />} tone="pink" />
                 <StatCell mutedClass={mutedClass} isLight={isLight} label={t("users.totalTokens")} value={compact(guestItem.stats.estimated_total_tokens)} icon={<Gauge className="h-3 w-3" />} tone="amber" />
                 <StatCell mutedClass={mutedClass} isLight={isLight} label={t("users.totalCost")} value={money(guestItem.stats.estimated_cost)} icon={<Coins className="h-3 w-3" />} tone="emerald" />
                 <StatCell mutedClass={mutedClass} isLight={isLight} label={t("platform.guestExpires")} value={isLegacy ? "—" : relativeTime(guestItem.expires_at, "—")} icon={<UserRound className="h-3 w-3" />} tone="cyan" />

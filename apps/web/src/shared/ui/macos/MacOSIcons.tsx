@@ -7,7 +7,7 @@
 import { Building2 } from "lucide-react";
 import smartDiagramHomeIcon from '@/assets/macos-icons/smartdiagram-home.svg';
 import recentFolderIcon from '@/assets/macos-icons/recent-folder-384.png';
-import { LearnAppIconMark, PptAgentIconMark, RecruitIconMark, SmartDiagramIconMark, VideoAppIconMark } from '@/components/brand/AppIconMarks';
+import { LearnAppIconMark, PopupBookAppIconMark, PptAgentIconMark, RecruitIconMark, SmartDiagramIconMark, VideoAppIconMark } from '@/components/brand/AppIconMarks';
 
 interface IconProps {
   size?: number;
@@ -50,6 +50,10 @@ export function VideoAppIcon({ size = 60 }: IconProps) {
 
 export function LearnAppIcon({ size = 60 }: IconProps) {
   return <LearnAppIconMark className="mac-artwork-image" size={size} />;
+}
+
+export function PopupBookAppIcon({ size = 60 }: IconProps) {
+  return <PopupBookAppIconMark className="mac-artwork-image" size={size} />;
 }
 
 export function FolderIcon({ size = 60 }: IconProps) {

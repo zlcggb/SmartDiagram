@@ -71,6 +71,9 @@ def _actor_user_id(actor: dict[str, Any]) -> str:
     return str(actor.get("id") or actor.get("user_id") or "")
 
 
+OTHER_AI_SOURCES = {"learn", "learn_radar", "recruit"}
+
+
 def _guest_item_from_session(
     guest: GuestSession,
     *,
@@ -88,7 +91,13 @@ def _guest_item_from_session(
             guest_session_id=guest.id,
         )
 
-    ai_calls = max(int(guest.ai_calls_used or 0), int(usage.get("diagram_calls", 0)) + int(usage.get("ppt_calls", 0)))
+    total_event_calls = (
+        int(usage.get("diagram_calls", 0))
+        + int(usage.get("ppt_calls", 0))
+        + int(usage.get("popup_book_calls", 0))
+        + int(usage.get("other_ai_calls", 0))
+    )
+    ai_calls = max(int(guest.ai_calls_used or 0), total_event_calls)
     is_active = guest.status == "active" and guest.expires_at > now
     last_active_at = usage.get("last_usage_at") or (guest.last_seen_at.isoformat() if guest.last_seen_at else "")
     return {
@@ -103,6 +112,8 @@ def _guest_item_from_session(
             "ai_calls": ai_calls,
             "diagram_calls": int(usage.get("diagram_calls", 0)),
             "ppt_calls": int(usage.get("ppt_calls", 0)),
+            "popup_book_calls": int(usage.get("popup_book_calls", 0)),
+            "other_ai_calls": int(usage.get("other_ai_calls", 0)),
             "estimated_total_tokens": int(usage.get("total_tokens", 0)),
             "estimated_cost": round(float(usage.get("estimated_cost", 0.0)), 6),
         },
@@ -142,6 +153,8 @@ async def _load_guest_platform_data(
             {
                 "diagram_calls": 0,
                 "ppt_calls": 0,
+                "popup_book_calls": 0,
+                "other_ai_calls": 0,
                 "total_tokens": 0,
                 "estimated_cost": 0.0,
                 "last_usage_at": "",
@@ -155,6 +168,10 @@ async def _load_guest_platform_data(
         bucket["estimated_cost"] = round(bucket["estimated_cost"] + estimated_cost, 6)
         if source == "ppt":
             bucket["ppt_calls"] += call_count
+        elif source == "popup_book":
+            bucket["popup_book_calls"] += call_count
+        elif source in OTHER_AI_SOURCES:
+            bucket["other_ai_calls"] += call_count
         else:
             bucket["diagram_calls"] += call_count
         last_usage_at = row.last_usage_at.isoformat() if row.last_usage_at else ""
@@ -276,6 +293,21 @@ async def list_platform_users(
     ).all()
     diag_map = {row.owner_user_id or "": row.total_diagrams or 0 for row in diag_rows}
 
+    popup_map: dict[str, int] = {}
+    try:
+        from app.models.popup_book import PopupBook
+
+        popup_rows = (
+            await session.execute(
+                select(PopupBook.owner_user_id, func.count(PopupBook.id).label("total_popup_books")).group_by(
+                    PopupBook.owner_user_id
+                )
+            )
+        ).all()
+        popup_map = {row.owner_user_id or "": int(row.total_popup_books or 0) for row in popup_rows}
+    except Exception:
+        popup_map = {}
+
     usage_rows = (
         await session.execute(
             select(
@@ -299,6 +331,8 @@ async def list_platform_users(
                 "ppt_estimated_cost": 0.0,
                 "diagram_model_calls": 0,
                 "diagram_total_tokens": 0,
+                "popup_book_calls": 0,
+                "other_ai_calls": 0,
                 "model_total_tokens": 0,
                 "model_estimated_cost": 0.0,
                 "last_model_at": "",
@@ -314,6 +348,10 @@ async def list_platform_users(
             bucket["ppt_model_calls"] += call_count
             bucket["ppt_total_tokens"] += total_tokens
             bucket["ppt_estimated_cost"] = round(bucket["ppt_estimated_cost"] + estimated_cost, 6)
+        elif source == "popup_book":
+            bucket["popup_book_calls"] += call_count
+        elif source in OTHER_AI_SOURCES:
+            bucket["other_ai_calls"] += call_count
         else:
             bucket["diagram_model_calls"] += call_count
             bucket["diagram_total_tokens"] += total_tokens
@@ -335,6 +373,7 @@ async def list_platform_users(
             "total_runs": runs.get("total_runs", 0),
             "total_conversations": conv_map.get(uid, 0),
             "total_diagrams": diag_map.get(uid, 0),
+            "total_popup_books": popup_map.get(uid, 0),
             "estimated_input_tokens": tokens.get("estimated_input_tokens", 0),
             "estimated_output_tokens": tokens.get("estimated_output_tokens", 0),
             "estimated_total_tokens": max(
@@ -350,6 +389,8 @@ async def list_platform_users(
             "ppt_estimated_cost": usage.get("ppt_estimated_cost", 0.0),
             "diagram_model_calls": usage.get("diagram_model_calls", 0),
             "diagram_total_tokens": usage.get("diagram_total_tokens", 0),
+            "popup_book_calls": usage.get("popup_book_calls", 0),
+            "other_ai_calls": usage.get("other_ai_calls", 0),
             "last_active_at": last_active_at,
         }
         user_stats_map[uid] = stats
@@ -404,7 +445,9 @@ async def list_platform_users(
         stats = user_stats_map.get(user.id, {})
         guest_summary["ai_calls"] = int(guest_summary.get("ai_calls", 0)) + max(
             int(stats.get("diagram_model_calls") or stats.get("total_runs") or 0)
-            + int(stats.get("ppt_model_calls") or 0),
+            + int(stats.get("ppt_model_calls") or 0)
+            + int(stats.get("popup_book_calls") or 0)
+            + int(stats.get("other_ai_calls") or 0),
             int(stats.get("total_runs") or 0),
         )
         guest_summary["estimated_total_tokens"] = int(guest_summary.get("estimated_total_tokens", 0)) + int(

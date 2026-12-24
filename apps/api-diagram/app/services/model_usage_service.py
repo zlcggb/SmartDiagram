@@ -87,6 +87,7 @@ BUILTIN_MODEL_PRICING: dict[str, dict[str, Any]] = {
     "kimi-k2.5": {"input": 4.32, "output": 21.6, "cache": 0.72, "currency": "CNY"},
     "kimi-k2.7-code-highspeed": {"input": 4.32, "output": 21.6, "cache": 0.72, "currency": "CNY"},
     "kimi-k3": {"input": 21.6, "output": 108.0, "cache": 2.16, "currency": "CNY"},
+    "gpt-image-2.6-flare": {"input": 18.0, "output": 288.0, "cache": 1.8, "currency": "CNY"},
 }
 
 

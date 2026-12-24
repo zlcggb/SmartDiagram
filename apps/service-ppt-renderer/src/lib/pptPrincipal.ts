@@ -85,7 +85,7 @@ export async function resolvePptPrincipal(
       if (!guestId) {
         throw new PptAuthError("统一认证服务返回了无效访客身份", 503);
       }
-      return { kind: "guest", guestKey: hashGuestId(guestId) };
+      return { kind: "guest", guestKey: hashGuestId(guestId), guestId };
     }
     const userId = String(payload.user?.id ?? payload.user?.user_id ?? "").trim();
     const tenantId = String(payload.user?.tenant_id ?? "").trim();

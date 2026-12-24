@@ -55,16 +55,26 @@ export function createModelUsageReporter(options: {
         ?? "http://127.0.0.1:8000"
     );
     const internalSecret = options.internalSecret ?? process.env.PPT_INTERNAL_API_SECRET ?? "";
-    if (!context?.userId || !context.tenantId || !internalSecret) return;
+    if (!context || !internalSecret) return;
+    const hasUser = Boolean(context.userId && context.tenantId);
+    const hasGuest = Boolean(!hasUser && context.guestId);
+    if (!hasUser && !hasGuest) return;
     let lastError: unknown;
     for (let attempt = 1; attempt <= attempts; attempt += 1) {
       try {
         const headers = new Headers({
           "Content-Type": "application/json",
-          "X-PPT-Internal-Secret": internalSecret,
-          "X-User-Id": context.userId,
-          "X-Tenant-Id": context.tenantId
+          "X-PPT-Internal-Secret": internalSecret
         });
+        if (hasUser && context.userId && context.tenantId) {
+          headers.set("X-User-Id", context.userId);
+          headers.set("X-Tenant-Id", context.tenantId);
+        } else if (hasGuest && context.guestId) {
+          headers.set("X-Guest-Id", context.guestId);
+          if (context.clientIp) {
+            headers.set("X-Forwarded-For", context.clientIp);
+          }
+        }
         if (context.authorization) headers.set("Authorization", context.authorization);
         const response = await fetcher(`${baseUrl}/api/billing/model-usage-events`, {
           method: "POST",
