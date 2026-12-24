@@ -17,6 +17,10 @@ const MOTION_OPTIONS: Array<{ value: PopupMotionKind; label: string }> = [
   { value: 'sway', label: '轻摇' },
   { value: 'bob', label: '起伏' },
   { value: 'float', label: '悬浮' },
+  { value: 'walk', label: '漫步' },
+  { value: 'hop', label: '跳跃' },
+  { value: 'dance', label: '舞蹈' },
+  { value: 'wave', label: '招手' },
 ];
 
 export function LayerInspector({ bookId, layer, onChange, onDelete }: LayerInspectorProps) {

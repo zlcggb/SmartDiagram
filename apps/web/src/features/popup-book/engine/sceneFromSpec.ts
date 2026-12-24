@@ -1,7 +1,15 @@
 import * as THREE from 'three';
 import { createBuiltinTexture, isBuiltinImage } from './builtins';
 import { PAGE_DEPTH, PAGE_WIDTH, clamp } from './constants';
-import { batchStock, makeKit, makeSceneItem, makeStandee, type Kit, type SceneItem } from './kit';
+import {
+  batchStock,
+  makeKit,
+  makeSceneItem,
+  makeStandee,
+  standeeWalkMotion,
+  type Kit,
+  type SceneItem,
+} from './kit';
 import type { PopupChapter, PopupLayer } from '../model/types';
 
 export interface BuiltChapter {
@@ -115,7 +123,21 @@ export async function buildChapterFromSpec(
     const { worldX, worldZ, h, yaw, lift } = mapLayerCoords(layer);
     const standee = makeStandee(kit, tx, worldX, worldZ, h, yaw, undefined, lift);
     if (layer.motion && layer.motion !== 'none') {
-      kit.animateAtRest(lift > 0.01 ? standee.puppet : standee.foot, layer.motion, idx * 0.9);
+      if (layer.motion === 'walk' && lift <= 0.01) {
+        const targetWorldX =
+          layer.motionTargetX !== undefined
+            ? clamp(layer.motionTargetX, -1, 1) * PAGE_WIDTH * 0.9
+            : clamp(
+                worldX + (worldX >= 0 ? -0.95 : 0.95),
+                -PAGE_WIDTH * 0.82,
+                PAGE_WIDTH * 0.82,
+              );
+        kit.motions.push(
+          standeeWalkMotion(standee.foot, standee.puppet, targetWorldX, idx * 0.9),
+        );
+      } else {
+        kit.animateAtRest(standee.puppet, layer.motion, idx * 0.9);
+      }
     }
     const item = makeSceneItem(standee.cutout, layer.id, 0.5, 1.04, accentColor);
     items[layer.id] = item;

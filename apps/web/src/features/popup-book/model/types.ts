@@ -1,4 +1,12 @@
-export type PopupMotionKind = 'none' | 'sway' | 'float' | 'bob';
+export type PopupMotionKind =
+  | 'none'
+  | 'sway'
+  | 'float'
+  | 'bob'
+  | 'walk'
+  | 'hop'
+  | 'dance'
+  | 'wave';
 
 export interface PopupHotspot {
   title: string;
@@ -24,6 +32,8 @@ export interface PopupLayer {
   /** 悬挂高度（0..2.6）：>0 时用细纸丝把立牌撑到空中，适合太阳、月亮、云朵等天空小件 */
   hang?: number;
   motion?: PopupMotionKind;
+  /** 漫步/滑行动画的目标横向位置（-1..1，与 x 同坐标系）；省略时默认向书页中心漫步 */
+  motionTargetX?: number;
   hotspot?: PopupHotspot;
 }
 

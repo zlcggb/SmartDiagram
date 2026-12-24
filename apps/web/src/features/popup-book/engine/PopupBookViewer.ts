@@ -25,6 +25,8 @@ export type CoverState = 'front' | 'back' | null;
 export interface PopupBookViewerOptions {
   editable?: boolean;
   startCovered?: boolean;
+  /** 本地录制模式：关闭内部 rAF/定时器自转，仅由 renderDeterministicFrame 同步推进 */
+  deterministic?: boolean;
   locale?: PopupBookLocale;
   onHotspot?: (hotspot: PopupHotspot, layer: PopupLayer, chapterIndex: number) => void;
   onSelectLayer?: (layerId: string | null, chapterIndex: number) => void;
@@ -82,12 +84,16 @@ export class PopupBookViewer {
   private readerZoom = 0.94;
   private paused = false;
   private resting = true;
+  private ready = false;
+  private deterministic = false;
   private highlightId: string | null = null;
   private selectedLayerId: string | null = null;
   private frameId = 0;
   private pulseTimer = 0;
   private animId = 0;
   private coverAnimId = 0;
+  private motionFrameCount = 0;
+  private lastPinsKey = '';
   private lastTime = performance.now();
   private disposed = false;
 
@@ -96,6 +102,8 @@ export class PopupBookViewer {
   private tablePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private projected = new THREE.Vector3();
   private resizeObserver: ResizeObserver;
+  private activePointers = new Map<number, { x: number; y: number }>();
+  private pinch: { dist: number; zoom: number } | null = null;
   private drag: {
     id: number;
     x: number;
@@ -122,6 +130,7 @@ export class PopupBookViewer {
     this.spec = spec;
     this.locale = options.locale ?? 'zh';
     this.options = options;
+    this.deterministic = Boolean(options.deterministic);
     this.onPinsUpdate = options.onPinsUpdate;
     if (options.startCovered) {
       this.closed = 1;
@@ -135,7 +144,7 @@ export class PopupBookViewer {
       alpha: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.25));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -205,6 +214,67 @@ export class PopupBookViewer {
     if (this.disposed || this.locale === locale) return;
     this.locale = locale;
     void this.rebuildFromSpec(this.spec, false);
+  }
+
+  public isReady(): boolean {
+    return this.ready && !this.disposed;
+  }
+
+  /** 确定性渲染指定时间轴与章内动画秒数（用于本地离线合成视频，零掉帧） */
+  public renderDeterministicFrame(timeline: number, motionSeconds: number): void {
+    if (this.disposed || !this.ready) return;
+    this.yaw = this.wantYaw;
+    this.pitch = this.wantPitch;
+    this.setTimeline(timeline);
+    this.updateCamera();
+
+    const maxIdx = Math.max(0, this.chapters.length - 1);
+    const activeIdx = Math.round(this.pos);
+    const active = this.chapters[activeIdx];
+    const isRestingSpread =
+      this.closed <= 0.0005 &&
+      timeline >= 0 &&
+      timeline <= maxIdx &&
+      Math.abs(timeline - activeIdx) < 0.0005;
+
+    const pins: PinOverlayItem[] = [];
+    if (active) {
+      if (isRestingSpread && active.kit.motions.length > 0) {
+        active.motionTime = Math.max(0, motionSeconds);
+        const strength = THREE.MathUtils.smoothstep(active.motionTime, 0, 0.8);
+        for (const fn of active.kit.motions) fn(active.motionTime, strength);
+      }
+      this.renderer.shadowMap.needsUpdate = true;
+
+      const closure = Math.max(this.closed, Math.abs(this.pos - activeIdx));
+      if (closure < GLOW_FADE_CLOSURE) {
+        const vis = 1 - THREE.MathUtils.smoothstep(closure, 0, GLOW_FADE_CLOSURE);
+        const pulse = 0.35 + 0.65 * (0.5 + 0.5 * Math.cos((motionSeconds * Math.PI * 2) / 4.2));
+        for (const layer of active.entry.layers) {
+          const item = active.items[layer.id];
+          if (!item) continue;
+          const isFocus = this.highlightId === layer.id || this.selectedLayerId === layer.id;
+          item.setGlow(vis * (isFocus ? 1.1 : pulse * 0.35));
+          if (isRestingSpread && active.stage.visible && layer.hotspot) {
+            item.mesh.localToWorld(this.projected.copy(item.pin)).project(this.camera);
+            pins.push({
+              key: `${active.entry.id}:${layer.id}`,
+              layerId: layer.id,
+              chapterIndex: activeIdx,
+              title: layer.hotspot.title || layer.name,
+              x: ((this.projected.x + 1) * this.width) / 2,
+              y: ((1 - this.projected.y) * this.height) / 2,
+              highlighted: isFocus,
+              visible: this.projected.z >= -1 && this.projected.z <= 1,
+            });
+          }
+        }
+      }
+    }
+
+    this.lastPinsKey = '';
+    this.onPinsUpdate?.(pins);
+    this.renderer.render(this.scene, this.camera);
   }
 
   public setSelectedLayer(layerId: string | null): void {
@@ -475,7 +545,12 @@ export class PopupBookViewer {
     this.coverTextures = newCovers;
     this.book = newBook;
     this.chapters = built;
+    this.ready = true;
     this.showPose(prevPos, prevClosed, prevEdge);
+    if (this.deterministic) {
+      const tl = prevClosed > 0 ? (prevEdge === 'front' ? -prevClosed : Math.max(0, built.length - 1) + prevClosed) : prevPos;
+      this.renderDeterministicFrame(tl, 0);
+    }
   }
 
   private getFolds(ch: ChapterRuntime): FoldFace[] {
@@ -516,6 +591,15 @@ export class PopupBookViewer {
         if (chapter.faces) {
           for (const face of chapter.faces) face.group.visible = false;
         }
+        // 彻底离开本页或合上封面后复位单程动作，确保下次翻回重新触发
+        if (!chapter.stage.visible && chapter.motionTime > 0) {
+          chapter.motionTime = 0;
+          for (const fn of chapter.kit.motions) fn(0, 0);
+          if (chapter.faces) {
+            disposeFolds(chapter.faces);
+            chapter.faces = null;
+          }
+        }
         return;
       }
       for (const face of this.getFolds(chapter)) {
@@ -539,12 +623,14 @@ export class PopupBookViewer {
   private updateCamera(): void {
     const aspect = this.width / Math.max(1, this.height);
     const mobile = this.width < 720 && this.height > this.width;
-    const spreadY = mobile ? 0.92 : 1.12;
-    // 桌面：按宽高比平滑适配（方形窗口书铺满约 92% 宽，宽屏保留书边）；竖屏手机沿用原版取景
+    const spreadY = mobile ? 0.72 : 1.12;
+    // 桌面：按宽高比平滑适配；竖屏手机适当拉近镜头放大书本，确保主体与立牌清晰饱满
     const spreadDist = mobile
-      ? Math.max(13.2, 21.8 / aspect) * 1.04
+      ? Math.max(13.2, 14.8 / aspect)
       : Math.max(14.8, 23 / Math.pow(aspect, 0.9));
-    const coverDist = Math.max(15.0, 12.8 / aspect);
+    const coverDist = mobile
+      ? Math.max(14.5, 10.2 / aspect)
+      : Math.max(15.0, 12.8 / aspect);
     const dist =
       THREE.MathUtils.lerp(spreadDist, coverDist, this.closed) +
       4.2 * Math.sin(this.closed * Math.PI);
@@ -584,14 +670,18 @@ export class PopupBookViewer {
     const active = this.chapters[activeIdx];
     const pins: PinOverlayItem[] = [];
 
+    let hasActiveMotion = false;
     if (active) {
       const moving =
         active.kit.motions.length > 0 && this.resting && !this.paused && !document.hidden;
+      hasActiveMotion = moving;
       if (moving) {
         active.motionTime += dt / 1000;
         const strength = THREE.MathUtils.smoothstep(active.motionTime, 0, 0.8);
         for (const fn of active.kit.motions) fn(active.motionTime, strength);
-        this.renderer.shadowMap.needsUpdate = true;
+        if (++this.motionFrameCount % 2 === 0) {
+          this.renderer.shadowMap.needsUpdate = true;
+        }
       }
 
       const closure = Math.max(this.closed, Math.abs(this.pos - activeIdx));
@@ -622,22 +712,32 @@ export class PopupBookViewer {
       }
     }
 
-    this.onPinsUpdate?.(pins);
+    const pinsKey = pins
+      .map(
+        (p) =>
+          `${p.key}:${Math.round(p.x)}:${Math.round(p.y)}:${p.highlighted ? 1 : 0}:${p.visible ? 1 : 0}`,
+      )
+      .join('|');
+    if (pinsKey !== this.lastPinsKey) {
+      this.lastPinsKey = pinsKey;
+      this.onPinsUpdate?.(pins);
+    }
     this.renderer.render(this.scene, this.camera);
 
-    if (this.resting && !this.paused && !document.hidden) {
+    const needsOrbit =
+      Math.abs(this.wantYaw - this.yaw) > 0.001 ||
+      Math.abs(this.wantPitch - this.pitch) > 0.001;
+    if (hasActiveMotion || needsOrbit) {
+      clearTimeout(this.pulseTimer);
+      this.requestRender();
+    } else if (this.resting && !this.paused && !document.hidden) {
       clearTimeout(this.pulseTimer);
       this.pulseTimer = window.setTimeout(() => this.requestRender(), 32);
-    }
-    if (
-      Math.abs(this.wantYaw - this.yaw) > 0.001 ||
-      Math.abs(this.wantPitch - this.pitch) > 0.001
-    ) {
-      this.requestRender();
     }
   };
 
   private requestRender(): void {
+    if (this.deterministic) return;
     if (!this.frameId && !this.paused && !this.disposed) {
       this.frameId = requestAnimationFrame(this.renderFrame);
     }
@@ -725,6 +825,12 @@ export class PopupBookViewer {
     return { itemKey, onBook: onBook || !!itemKey };
   }
 
+  private getPinchDistance(): number {
+    const pts = Array.from(this.activePointers.values());
+    if (pts.length < 2) return 0;
+    return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+  }
+
   private handlePointerDown = (e: PointerEvent): void => {
     if (e.button !== 0 || this.transition) return;
     if (this.cover !== null) {
@@ -732,6 +838,16 @@ export class PopupBookViewer {
       return;
     }
     this.canvas.setPointerCapture(e.pointerId);
+    this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (this.activePointers.size === 2) {
+      this.drag = null;
+      const dist = this.getPinchDistance();
+      if (dist > 0) {
+        this.pinch = { dist, zoom: this.readerZoom };
+      }
+      return;
+    }
+    if (this.activePointers.size > 2) return;
     this.drag = {
       id: e.pointerId,
       x: e.clientX,
@@ -748,6 +864,17 @@ export class PopupBookViewer {
   };
 
   private handlePointerMove = (e: PointerEvent): void => {
+    if (this.activePointers.has(e.pointerId)) {
+      this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+    if (this.pinch && this.activePointers.size >= 2) {
+      const dist = this.getPinchDistance();
+      if (dist > 0 && this.pinch.dist > 0) {
+        this.readerZoom = clamp(this.pinch.zoom * (dist / this.pinch.dist), 0.62, 2.2);
+        this.requestRender();
+      }
+      return;
+    }
     if (this.drag && this.drag.id === e.pointerId) {
       const dx = e.clientX - this.drag.x;
       const dy = e.clientY - this.drag.y;
@@ -778,6 +905,10 @@ export class PopupBookViewer {
   };
 
   private handlePointerUp = (e: PointerEvent): void => {
+    this.activePointers.delete(e.pointerId);
+    if (this.activePointers.size < 2) {
+      this.pinch = null;
+    }
     if (!this.drag || this.drag.id !== e.pointerId) return;
     const old = this.drag;
     this.drag = null;
@@ -828,7 +959,7 @@ export class PopupBookViewer {
   private handleWheel = (e: WheelEvent): void => {
     if (this.cover) return;
     e.preventDefault();
-    this.readerZoom = clamp(this.readerZoom * (e.deltaY < 0 ? 1.07 : 1 / 1.07), 0.72, 1.85);
+    this.readerZoom = clamp(this.readerZoom * (e.deltaY < 0 ? 1.07 : 1 / 1.07), 0.62, 2.2);
     this.requestRender();
   };
 
@@ -853,6 +984,7 @@ export class PopupBookViewer {
     const r = host.getBoundingClientRect();
     this.width = Math.max(1, r.width);
     this.height = Math.max(1, r.height);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.25));
     this.renderer.setSize(this.width, this.height, false);
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();

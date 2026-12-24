@@ -40,11 +40,11 @@ interface LocalPhoto {
 }
 
 const TOPIC_INSPIRATIONS: Array<{ label: string; topic: string }> = [
-  { label: '🐾 宠物慢时光', topic: '把我家小猫的日常做成一本阳光午后立体绘本' },
-  { label: '🏕️ 山谷露营记', topic: '周末带着帐篷和灯火去山谷溪边露营看星空' },
-  { label: '🏮 古城夜游', topic: '提着纸灯笼走进雨后青石板古城，听风铃赏夜市' },
-  { label: '👶 成长纪念册', topic: '记录小朋友第一次去海边追浪花、堆沙堡的快乐周末' },
-  { label: '🌊 海岛假日', topic: '白房子、蓝海岸与帆船，一场温柔的夏日海岛漫游' },
+  { label: '宠物慢时光', topic: '把我家小猫的日常做成一本阳光午后立体绘本' },
+  { label: '山谷露营记', topic: '周末带着帐篷和灯火去山谷溪边露营看星空' },
+  { label: '古城夜游', topic: '提着纸灯笼走进雨后青石板古城，听风铃赏夜市' },
+  { label: '成长纪念册', topic: '记录小朋友第一次去海边追浪花、堆沙堡的快乐周末' },
+  { label: '海岛假日', topic: '白房子、蓝海岸与帆船，一场温柔的夏日海岛漫游' },
 ];
 
 const CHAPTER_OPTIONS = [1, 2, 3, 4] as const;
@@ -391,58 +391,52 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
   return (
     <section
       id={sectionId}
-      className="relative mb-10 overflow-hidden rounded-[26px] border border-[#efd08e]/26 bg-[#1a140f]/92 shadow-[0_24px_64px_rgba(0,0,0,0.46)]"
+      className="relative mb-8 overflow-hidden rounded-2xl border border-[#f3e6cb]/12 bg-[#1c1814] sm:mb-10 sm:rounded-[20px]"
     >
-      {/* 柔和的工坊灯影与纸张肌理 */}
-      <div
-        className="pointer-events-none absolute inset-0 opacity-75"
-        style={{
-          background:
-            'radial-gradient(ellipse at 16% 12%, rgba(212,163,83,0.16) 0%, transparent 48%), radial-gradient(ellipse at 86% 88%, rgba(158,54,40,0.14) 0%, transparent 50%)',
-        }}
-      />
-
-      <div className="relative p-6 md:p-7">
+      <div className="p-4 sm:p-6">
         {/* 头部标题与阶段指示 */}
-        <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+        <div className="mb-3.5 flex flex-col gap-3 sm:mb-5 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
           <div className="max-w-2xl">
-            <div className="mb-1.5 flex items-center gap-2 text-[10px] font-medium tracking-[0.2em] text-[#efd08e] uppercase">
-              <span className="inline-block h-px w-6 bg-[#efd08e]/60" />
-              <span>AI Pop-up Book Atelier · 看图构思 · 纸艺重绘</span>
+            <div className="mb-1.5 hidden items-center gap-2 text-xs text-[#efd08e]/85 sm:flex">
+              <span className="inline-block h-px w-5 shrink-0 bg-[#efd08e]/60" />
+              <span>看图构思 · 纸艺重绘</span>
             </div>
-            <h2 className="font-serif text-2xl font-semibold tracking-wide text-[#f7ebd3] md:text-[26px]">
+            <h2
+              className="font-serif font-medium leading-snug tracking-wide text-[#f7ebd3] [text-wrap:balance]"
+              style={{ fontSize: 'clamp(20px, 5vw, 26px)' }}
+            >
               输入一个主题，附上几张照片，折成一本 3D 立体书
             </h2>
-            <p className="mt-1.5 text-xs leading-relaxed text-[#f3e6cb]/65">
-              不必提前建空白草稿：AI 会先看懂照片里的主角与情绪、结合主题写好分章舞台大纲，你确认后再开始绘制。
+            <p className="mt-1.5 hidden text-[13px] leading-relaxed text-[#f3e6cb]/65 sm:block">
+              先看图生成分章大纲，确认后再绘制。
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="flex w-full flex-col items-start gap-2 sm:w-auto sm:items-end">
             {isGuest && (
               popupQuota.exhausted ? (
-                <div className="flex items-center gap-2 rounded-full border border-[#c9604d]/50 bg-[#5c2018]/75 py-1 pr-1 pl-3 text-[11px] text-[#ffd7cf]">
-                  <span>访客体验已用完</span>
+                <div className="flex w-full items-center justify-between gap-2 rounded-lg border border-[#c9604d]/40 bg-[#5c2018]/65 px-3 py-1.5 text-xs text-[#ffd7cf] sm:w-auto">
+                  <span className="truncate">免费体验已用完</span>
                   <button
                     type="button"
                     onClick={() => openLogin('访客免费体验次数已用完，登录后即可继续创作并保存')}
-                    className="rounded-full bg-[#d4a353] px-2.5 py-0.5 text-[11px] font-medium text-[#1b120b] transition hover:brightness-110"
+                    className="shrink-0 whitespace-nowrap rounded-md bg-[#d4a353] px-2.5 py-0.5 text-[11px] font-medium text-[#1b120b] transition-colors hover:brightness-110"
                   >
-                    登录继续创作
+                    登录继续
                   </button>
                 </div>
               ) : (
-                <div className="flex items-center gap-2 rounded-full border border-[#efd08e]/28 bg-[#2a1f16]/80 py-1 pr-1 pl-3 text-[11px] text-[#f3e6cb]/90">
-                  <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#d4a353]" />
-                  <span>
-                    访客免费体验：剩余 {popupQuota.remaining}/{popupQuota.total} 本（限 {maxChapters} 章）
+                <div className="flex w-full items-center justify-between gap-2 rounded-lg border border-[#f3e6cb]/12 bg-[#151210]/80 px-3 py-1.5 text-xs text-[#f3e6cb]/85 sm:w-auto">
+                  <span className="truncate tabular-nums">
+                    免费体验 {popupQuota.remaining}/{popupQuota.total} 本（限 {maxChapters} 章）
                   </span>
                   <button
                     type="button"
                     onClick={() => openLogin('登录后即可创作 2–4 章长篇立体书并永久保存')}
-                    className="rounded-full border border-[#efd08e]/35 bg-[#d4a353]/15 px-2 py-0.5 text-[10px] font-medium text-[#efd08e] transition hover:border-[#efd08e] hover:bg-[#d4a353]/25"
+                    className="shrink-0 whitespace-nowrap rounded-md border border-[#efd08e]/30 bg-[#d4a353]/15 px-2 py-0.5 text-[11px] font-medium text-[#efd08e] transition-colors hover:border-[#efd08e]/60 hover:bg-[#d4a353]/25"
                   >
-                    登录解锁多章
+                    <span className="sm:hidden">登录解锁</span>
+                    <span className="hidden sm:inline">登录解锁多章</span>
                   </button>
                 </div>
               )
@@ -450,27 +444,22 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
             {!isGuest && userQuotaBadgeText && (
               <div
                 title={userQuotaTooltip}
-                className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-medium tabular-nums ${
+                className={`rounded-lg border px-3 py-1.5 text-xs font-medium tabular-nums ${
                   isUserExhausted
-                    ? 'border-[#c9604d]/55 bg-[#5c2018]/75 text-[#ffd7cf]'
-                    : 'border-[#efd08e]/28 bg-[#2a1f16]/80 text-[#f3e6cb]/92'
+                    ? 'border-[#c9604d]/45 bg-[#5c2018]/65 text-[#ffd7cf]'
+                    : 'border-[#f3e6cb]/12 bg-[#151210]/80 text-[#f3e6cb]/88'
                 }`}
               >
-                <span
-                  className={`inline-block h-1.5 w-1.5 rounded-full ${
-                    isUserExhausted ? 'bg-[#e26b57]' : 'bg-[#d4a353]'
-                  }`}
-                />
-                <span>{userQuotaBadgeText}</span>
+                {userQuotaBadgeText}
               </div>
             )}
-            <div className="flex items-center gap-2 rounded-full border border-[#efd08e]/18 bg-black/28 px-3 py-1.5 text-[11px]">
+            <div className="flex items-center gap-2 font-mono text-xs tabular-nums">
               <span className={!plan ? 'font-medium text-[#efd08e]' : 'text-[#f3e6cb]/45'}>
-                01 · 主题与照片
+                01 主题与照片
               </span>
-              <span className="text-[#efd08e]/35">→</span>
+              <span className="text-[#f3e6cb]/30">→</span>
               <span className={plan ? 'font-medium text-[#efd08e]' : 'text-[#f3e6cb]/45'}>
-                02 · 导演构思与确认
+                02 确认大纲
               </span>
             </div>
           </div>
@@ -478,14 +467,14 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
 
         {!plan ? (
           /* -------------------- 阶段一：输入主题与照片托盘 -------------------- */
-          <div className="space-y-5">
-            <div className="grid gap-5 lg:grid-cols-[1.22fr_0.98fr]">
+          <div className="space-y-4 sm:space-y-5">
+            <div className="grid gap-4 lg:grid-cols-[1.22fr_0.98fr] lg:gap-5">
               {/* 左侧：一句话主题 + 灵感速填 */}
-              <div className="flex flex-col justify-between rounded-2xl border border-[#efd08e]/18 bg-[#120e0a]/65 p-4">
+              <div className="flex min-w-0 flex-col justify-between rounded-xl border border-[#f3e6cb]/10 bg-[#14110e]/85 p-3.5 sm:p-4">
                 <div>
-                  <label htmlFor="popup-creator-topic" className="mb-2 flex items-center justify-between text-xs">
+                  <label htmlFor="popup-creator-topic" className="mb-2 flex items-center justify-between gap-2 text-xs">
                     <span className="font-medium text-[#f3e6cb]">这一本立体书想讲什么？</span>
-                    <span className="text-[11px] text-[#f3e6cb]/45">一句话即可，越自然越好</span>
+                    <span className="hidden shrink-0 text-[11px] text-[#f3e6cb]/48 sm:inline">一句话即可，越自然越好</span>
                   </label>
                   <textarea
                     id="popup-creator-topic"
@@ -494,12 +483,12 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
                     value={topic}
                     onChange={(e) => setTopic(e.target.value)}
                     placeholder="例如：周末带我家柴犬去山谷露营，晚上一起点篝火看星星..."
-                    className="w-full resize-none rounded-xl border border-[#efd08e]/22 bg-[#1c1610]/90 px-3.5 py-3 text-sm leading-relaxed text-[#f7ebd3] placeholder-[#f3e6cb]/32 outline-none transition focus:border-[#d4a353] focus:bg-[#211a12]"
+                    className="w-full resize-none rounded-lg border border-[#f3e6cb]/14 bg-[#1c1814] px-3.5 py-3 text-base leading-relaxed text-[#f7ebd3] placeholder-[#f3e6cb]/35 outline-none transition-colors focus:border-[#d4a353] focus:bg-[#221d17] sm:text-sm"
                   />
                 </div>
 
-                <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                  <span className="mr-1 text-[10px] tracking-wider text-[#efd08e]/65 uppercase">
+                <div className="mt-3 flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-visible sm:pb-0">
+                  <span className="mr-1 shrink-0 text-[11px] text-[#efd08e]/70">
                     灵感速填
                   </span>
                   {TOPIC_INSPIRATIONS.map((preset) => (
@@ -511,7 +500,7 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
                         setTopic(preset.topic);
                         setError(null);
                       }}
-                      className="rounded-full border border-[#efd08e]/20 bg-white/5 px-2.5 py-1 text-[11px] text-[#f3e6cb]/80 transition hover:border-[#efd08e]/60 hover:bg-[#d4a353]/15 hover:text-[#efd08e] disabled:opacity-45"
+                      className="min-h-[34px] shrink-0 rounded-lg border border-[#f3e6cb]/12 bg-[#1e1a16] px-2.5 py-1.5 text-xs text-[#f3e6cb]/80 transition-colors hover:border-[#efd08e]/45 hover:bg-[#d4a353]/12 hover:text-[#efd08e] disabled:opacity-45"
                     >
                       {preset.label}
                     </button>
@@ -527,16 +516,16 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
                 }}
                 onDragLeave={() => setDragging(false)}
                 onDrop={handleDrop}
-                className={`flex flex-col rounded-2xl border border-dashed p-4 transition ${
+                className={`flex min-w-0 flex-col rounded-xl border border-dashed p-3.5 transition-colors sm:p-4 ${
                   dragging
-                    ? 'border-[#efd08e] bg-[#d4a353]/12'
-                    : 'border-[#efd08e]/26 bg-[#120e0a]/55 hover:border-[#efd08e]/45'
+                    ? 'border-[#efd08e] bg-[#d4a353]/10'
+                    : 'border-[#f3e6cb]/18 bg-[#14110e]/85 hover:border-[#efd08e]/40'
                 }`}
               >
-                <div className="mb-2.5 flex items-center justify-between">
+                <div className="mb-2.5 flex items-center justify-between gap-2">
                   <div>
                     <span className="text-xs font-medium text-[#f3e6cb]">参考照片</span>
-                    <span className="ml-2 text-[11px] text-[#f3e6cb]/50">
+                    <span className="ml-2 text-xs text-[#f3e6cb]/48 tabular-nums">
                       {photos.length}/6 张（可选）
                     </span>
                   </div>
@@ -544,7 +533,7 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
                     type="button"
                     disabled={busy || photos.length >= 6}
                     onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex items-center gap-1 rounded-full border border-[#efd08e]/32 bg-white/5 px-2.5 py-1 text-[11px] text-[#efd08e] transition hover:border-[#efd08e] hover:bg-[#d4a353]/15 disabled:opacity-40"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#f3e6cb]/15 bg-[#1e1a16] px-3 text-xs text-[#efd08e] transition-colors hover:border-[#efd08e]/50 hover:bg-[#d4a353]/12 disabled:opacity-40"
                   >
                     <ImagePlus className="h-3.5 w-3.5" />
                     <span>选择图片</span>
@@ -567,27 +556,26 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
                     type="button"
                     disabled={busy}
                     onClick={() => fileInputRef.current?.click()}
-                    className="flex min-h-[126px] flex-1 flex-col items-center justify-center gap-2 rounded-xl bg-white/[0.02] px-4 text-center transition hover:bg-white/[0.04]"
+                    className="flex min-h-[88px] flex-1 flex-col items-center justify-center gap-2 rounded-lg bg-white/[0.02] px-4 py-3 text-center transition-colors hover:bg-white/[0.04] sm:min-h-[120px]"
                   >
-                    <div className="flex h-10 w-10 items-center justify-center rounded-full border border-[#efd08e]/28 bg-[#d4a353]/10 text-[#efd08e]">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#efd08e]/25 bg-[#d4a353]/10 text-[#efd08e]">
                       <ImagePlus className="h-5 w-5" />
                     </div>
-                    <p className="text-xs text-[#f3e6cb]/75">拖拽或点击添加 1–6 张人物、宠物或风景照片</p>
-                    <p className="text-[11px] text-[#f3e6cb]/45">不传图也可直接输入主题由 AI 全程创作</p>
+                    <p className="text-xs text-[#f3e6cb]/70">添加 1–6 张照片（可选，不传也可创作）</p>
                   </button>
                 ) : (
                   <div className="grid grid-cols-3 gap-2.5">
                     {photos.map((photo, idx) => (
                       <div
                         key={photo.id}
-                        className="group relative aspect-[4/3] overflow-hidden rounded-lg border border-[#efd08e]/28 bg-[#f4ebd4] p-1 shadow-md"
+                        className="group relative aspect-[4/3] overflow-hidden rounded-lg border border-[#f3e6cb]/20 bg-[#f4ebd4] p-1"
                       >
                         <img
                           src={photo.previewUrl}
                           alt={photo.name}
                           className="h-full w-full rounded-[4px] object-cover"
                         />
-                        <span className="absolute top-1.5 left-1.5 rounded bg-black/72 px-1.5 py-0.5 font-mono text-[10px] text-[#efd08e]">
+                        <span className="absolute top-1.5 left-1.5 rounded bg-black/72 px-1.5 py-0.5 font-mono text-[10px] text-[#efd08e] tabular-nums">
                           #{idx + 1}
                         </span>
                         <button
@@ -595,9 +583,9 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
                           disabled={busy}
                           onClick={() => removePhoto(photo.id)}
                           aria-label={`移除照片 ${photo.name}`}
-                          className="absolute top-1.5 right-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full bg-black/75 text-white opacity-90 transition hover:bg-[#9e3628]"
+                          className="absolute top-1.5 right-1.5 inline-flex h-6 w-6 items-center justify-center rounded-full bg-black/75 text-white opacity-95 transition-colors hover:bg-[#9e3628]"
                         >
-                          <X className="h-3 w-3" />
+                          <X className="h-3.5 w-3.5" />
                         </button>
                       </div>
                     ))}
@@ -606,7 +594,7 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
                         type="button"
                         disabled={busy}
                         onClick={() => fileInputRef.current?.click()}
-                        className="flex aspect-[4/3] flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-[#efd08e]/28 text-[11px] text-[#efd08e]/75 transition hover:border-[#efd08e]/70 hover:bg-[#d4a353]/10"
+                        className="flex aspect-[4/3] flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-[#f3e6cb]/22 text-xs text-[#efd08e]/80 transition-colors hover:border-[#efd08e]/60 hover:bg-[#d4a353]/10"
                       >
                         <ImagePlus className="h-4 w-4" />
                         <span>再加一张</span>
@@ -618,11 +606,11 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
             </div>
 
             {/* 底部控制条：章节数 / 画风 / 照片融合方式 / 主动作 */}
-            <div className="flex flex-col gap-3 rounded-2xl border border-[#efd08e]/16 bg-[#120e0a]/60 px-4 py-3.5 xl:flex-row xl:items-center xl:justify-between">
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
+            <div className="flex flex-col gap-3 rounded-xl border border-[#f3e6cb]/10 bg-[#14110e]/85 px-3.5 py-3.5 sm:px-4 xl:flex-row xl:items-center xl:justify-between">
+              <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-5 sm:gap-y-2.5">
                 <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-[#f3e6cb]/55">章节</span>
-                  <div className="flex items-center gap-1 rounded-full border border-[#efd08e]/18 bg-black/30 p-0.5">
+                  <span className="shrink-0 text-xs text-[#f3e6cb]/55">章节</span>
+                  <div className="flex items-center gap-1 rounded-lg border border-[#f3e6cb]/10 bg-[#1c1814] p-1">
                     {CHAPTER_OPTIONS.map((num) => {
                       const locked = isGuest && num > maxChapters;
                       const selected = effectiveChapters === num;
@@ -642,15 +630,15 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
                             setChapterCount(num);
                           }}
                           title={locked ? '登录后解锁多章节长篇立体书' : undefined}
-                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] transition ${
+                          className={`inline-flex min-h-[32px] items-center gap-1 rounded-md px-2.5 text-xs tabular-nums transition-colors ${
                             selected
-                              ? 'bg-[#d4a353]/28 font-medium text-[#efd08e]'
+                              ? 'bg-[#d4a353]/22 font-medium text-[#efd08e]'
                               : locked
                                 ? 'text-[#f3e6cb]/42 hover:bg-white/5 hover:text-[#efd08e]/85'
-                                : 'text-[#f3e6cb]/65 hover:text-[#f3e6cb]'
+                                : 'text-[#f3e6cb]/70 hover:text-[#f3e6cb]'
                           }`}
                         >
-                          {locked && <Lock className="h-2.5 w-2.5 opacity-80" />}
+                          {locked && <Lock className="h-3 w-3 opacity-80" />}
                           <span>{num} 章</span>
                         </button>
                       );
@@ -658,23 +646,25 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="mr-0.5 text-[11px] text-[#f3e6cb]/55">画风</span>
-                  {STYLE_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      disabled={busy}
-                      onClick={() => setStylePreset(opt.value)}
-                      className={`rounded-full border px-2.5 py-1 text-[11px] transition ${
-                        stylePreset === opt.value
-                          ? 'border-[#efd08e]/65 bg-[#d4a353]/22 text-[#efd08e]'
-                          : 'border-[#efd08e]/15 bg-white/[0.03] text-[#f3e6cb]/68 hover:border-[#efd08e]/40 hover:text-[#f3e6cb]'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span className="mr-0.5 shrink-0 text-xs text-[#f3e6cb]/55">画风</span>
+                  <div className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-visible">
+                    {STYLE_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setStylePreset(opt.value)}
+                        className={`min-h-[36px] shrink-0 rounded-lg border px-2.5 py-1 text-xs transition-colors ${
+                          stylePreset === opt.value
+                            ? 'border-[#efd08e]/50 bg-[#d4a353]/18 text-[#efd08e]'
+                            : 'border-[#f3e6cb]/12 bg-[#1e1a16] text-[#f3e6cb]/70 hover:border-[#efd08e]/40 hover:text-[#f3e6cb]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
@@ -683,7 +673,7 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
                 disabled={busy || isUserExhausted}
                 onClick={() => void handlePlan()}
                 title={isUserExhausted ? userExhaustedMsg : undefined}
-                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full border border-[#efd08e]/65 bg-gradient-to-br from-[#b44332] to-[#7f281c] px-5 py-2.5 text-xs font-medium text-[#fff6e6] shadow-[0_8px_24px_rgba(158,54,40,0.45)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-xl border border-[#efd08e]/35 bg-[#9e3628] px-5 text-sm font-medium text-[#fff6e6] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] transition-colors hover:bg-[#b23f2f] disabled:cursor-not-allowed disabled:opacity-50 xl:w-auto"
               >
                 {planning ? (
                   <>
@@ -705,21 +695,18 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
             </div>
 
             {planning && planStage && (
-              <div className="space-y-3.5 rounded-2xl border border-[#efd08e]/32 bg-[#1c1510]/94 p-4 shadow-[0_14px_40px_rgba(0,0,0,0.42)]">
+              <div className="space-y-3.5 rounded-xl border border-[#efd08e]/25 bg-[#14110e]/92 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="relative flex h-2.5 w-2.5">
-                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#efd08e] opacity-65" />
-                      <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#d4a353]" />
-                    </span>
+                    <span className="inline-block h-2 w-2 rounded-full bg-[#d4a353]" />
                     <span className="text-xs font-medium text-[#f7ebd3]">{planStage.label}</span>
                     {planStage.detail && (
-                      <span className="hidden text-[11px] text-[#f3e6cb]/50 sm:inline">
+                      <span className="hidden text-xs text-[#f3e6cb]/50 sm:inline">
                         · {planStage.detail}
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-3 text-[11px] tabular-nums">
+                  <div className="flex items-center gap-3 text-xs tabular-nums">
                     <span className="font-mono text-[#efd08e]">{planStage.progress}%</span>
                     <span className="text-[#f3e6cb]/60">
                       已用 {String(Math.floor(planElapsed / 60)).padStart(2, '0')}:
@@ -731,7 +718,7 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
                     <button
                       type="button"
                       onClick={handleCancelPlan}
-                      className="rounded-full border border-[#efd08e]/25 bg-white/5 px-2.5 py-0.5 text-[10px] text-[#f3e6cb]/75 transition hover:border-red-400/50 hover:text-red-200"
+                      className="min-h-[30px] rounded-lg border border-[#f3e6cb]/15 bg-[#1e1a16] px-2.5 py-0.5 text-xs text-[#f3e6cb]/75 transition-colors hover:border-red-400/50 hover:text-red-200"
                     >
                       取消
                     </button>
@@ -741,7 +728,7 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
                 {/* 进度条 */}
                 <div className="h-1.5 overflow-hidden rounded-full bg-[#f3e6cb]/12">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#b85a35] via-[#d4a353] to-[#f2d89b] transition-all duration-500"
+                    className="h-full rounded-full bg-[#d4a353] transition-[width] duration-300"
                     style={{ width: `${Math.max(6, Math.min(100, planStage.progress))}%` }}
                   />
                 </div>
@@ -763,12 +750,12 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
                     return (
                       <div
                         key={item.key}
-                        className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] transition ${
+                        className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs transition-colors ${
                           currentStep
-                            ? 'border-[#d4a353]/60 bg-[#d4a353]/16 font-medium text-[#efd08e]'
+                            ? 'border-[#d4a353]/50 bg-[#d4a353]/14 font-medium text-[#efd08e]'
                             : doneStep
                               ? 'border-emerald-400/25 bg-emerald-500/10 text-emerald-200'
-                              : 'border-white/5 bg-white/[0.02] text-[#f3e6cb]/40'
+                              : 'border-[#f3e6cb]/8 bg-white/[0.02] text-[#f3e6cb]/45'
                         }`}
                       >
                         {doneStep ? (
@@ -788,10 +775,10 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
                 <div className="grid gap-3 md:grid-cols-[1.45fr_1fr]">
                   <div
                     ref={thoughtBoxRef}
-                    className="max-h-36 min-h-[84px] overflow-y-auto rounded-xl border border-[#efd08e]/16 bg-black/28 p-3"
+                    className="max-h-36 min-h-[84px] overflow-y-auto rounded-lg border border-[#f3e6cb]/10 bg-black/28 p-3"
                   >
-                    <div className="mb-1.5 flex items-center gap-1.5 text-[10px] tracking-wider text-[#efd08e]/75 uppercase">
-                      <Sparkles className="h-3 w-3" />
+                    <div className="mb-1.5 flex items-center gap-1.5 text-xs text-[#efd08e]/80">
+                      <Sparkles className="h-3.5 w-3.5" />
                       <span>AI 导演实时思考</span>
                     </div>
                     {planThought ? (
@@ -801,7 +788,7 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
                       </p>
                     ) : (
                       <div className="space-y-1.5">
-                        <p className="animate-pulse text-xs text-[#f3e6cb]/55">
+                        <p className="text-xs text-[#f3e6cb]/55">
                           {photos.length > 0
                             ? '正在仔细观察参考图中的主体特征、配色与情绪，构思故事脉络...'
                             : '正在结合主题推演章节起承转合与纸艺绘本画风...'}
@@ -813,7 +800,7 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
                                 key={photo.id}
                                 src={photo.previewUrl}
                                 alt={`观察中 #${idx + 1}`}
-                                className="h-8 w-8 rounded border border-[#efd08e]/30 object-cover opacity-85"
+                                className="h-8 w-8 rounded border border-[#f3e6cb]/20 object-cover opacity-85"
                               />
                             ))}
                           </div>
@@ -822,12 +809,12 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
                     )}
                   </div>
 
-                  <div className="rounded-xl border border-[#efd08e]/14 bg-black/24 p-3">
-                    <div className="mb-1.5 text-[10px] tracking-wider text-[#efd08e]/75 uppercase">
+                  <div className="rounded-lg border border-[#f3e6cb]/10 bg-black/24 p-3">
+                    <div className="mb-1.5 text-xs text-[#efd08e]/80">
                       实时成型要点
                     </div>
                     {planPreviews.length === 0 ? (
-                      <p className="text-[11px] leading-relaxed text-[#f3e6cb]/45">
+                      <p className="text-xs leading-relaxed text-[#f3e6cb]/48">
                         书名、章节标题与画面风格定下来后会立即在这里逐条亮起…
                       </p>
                     ) : (
@@ -837,7 +824,7 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
                           .map((pv, i) => (
                           <span
                             key={`${pv.kind}-${pv.index ?? i}`}
-                            className="inline-flex max-w-full items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] text-emerald-100"
+                            className="inline-flex max-w-full items-center gap-1 rounded-md border border-emerald-400/25 bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-100"
                           >
                             <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-400" />
                             <span className="truncate">
@@ -859,16 +846,16 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
             )}
 
             {photos.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-[#efd08e]/16 bg-[#18120c]/80 px-3.5 py-2.5 text-[11px]">
-                <span className="text-[#efd08e]/80">照片入书方式：</span>
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#f3e6cb]/10 bg-[#14110e]/85 px-3.5 py-2.5 text-xs">
+                <span className="text-[#efd08e]/85">照片入书方式：</span>
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => setPhotoMode('redraw')}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 transition ${
+                  className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 py-1 transition-colors ${
                     photoMode === 'redraw'
-                      ? 'border-[#efd08e]/70 bg-[#d4a353]/22 font-medium text-[#efd08e]'
-                      : 'border-[#efd08e]/15 bg-white/[0.03] text-[#f3e6cb]/68 hover:border-[#efd08e]/40'
+                      ? 'border-[#efd08e]/50 bg-[#d4a353]/18 font-medium text-[#efd08e]'
+                      : 'border-[#f3e6cb]/12 bg-[#1e1a16] text-[#f3e6cb]/70 hover:border-[#efd08e]/40'
                   }`}
                 >
                   <Palette className="h-3.5 w-3.5" />
@@ -878,16 +865,16 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
                   type="button"
                   disabled={busy}
                   onClick={() => setPhotoMode('cutout')}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 transition ${
+                  className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 py-1 transition-colors ${
                     photoMode === 'cutout'
-                      ? 'border-[#efd08e]/70 bg-[#d4a353]/22 font-medium text-[#efd08e]'
-                      : 'border-[#efd08e]/15 bg-white/[0.03] text-[#f3e6cb]/68 hover:border-[#efd08e]/40'
+                      ? 'border-[#efd08e]/50 bg-[#d4a353]/18 font-medium text-[#efd08e]'
+                      : 'border-[#f3e6cb]/12 bg-[#1e1a16] text-[#f3e6cb]/70 hover:border-[#efd08e]/40'
                   }`}
                 >
                   <Scissors className="h-3.5 w-3.5" />
                   <span>原照片抠图立牌</span>
                 </button>
-                <span className="text-[#f3e6cb]/48">
+                <span className="text-[#f3e6cb]/50">
                   {photoMode === 'redraw'
                     ? 'AI 会识别照片里的毛色、服饰与特征，重绘成全书统一的纸艺插画'
                     : '保留原始照片主体并在编辑器内自动抠图，背景与小件由 AI 绘制'}
@@ -899,19 +886,19 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
           /* -------------------- 阶段二：导演思考手记 & 大纲确认 -------------------- */
           <div className="space-y-4">
             {/* 导演思考手记 */}
-            <div className="rounded-2xl border border-[#efd08e]/26 bg-[#221b14]/88 p-4">
+            <div className="rounded-xl border border-[#f3e6cb]/12 bg-[#14110e]/88 p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Sparkles className="h-4 w-4 text-[#efd08e]" />
-                  <h3 className="font-serif text-sm font-semibold text-[#f7ebd3]">AI 导演思考手记</h3>
+                  <h3 className="font-serif text-sm font-medium text-[#f7ebd3]">AI 导演思考手记</h3>
                 </div>
-                <div className="flex items-center gap-1.5 text-[10px] text-[#f3e6cb]/55">
+                <div className="flex items-center gap-1.5 text-xs text-[#f3e6cb]/55">
                   <span>纸艺色卡</span>
                   {(['paper', 'cover', 'accent', 'ink'] as const).map((k) => (
                     <span
                       key={k}
                       title={`${k}: ${plan.theme[k]}`}
-                      className="inline-block h-4 w-4 rounded-full border border-white/25 shadow-inner"
+                      className="inline-block h-4 w-4 rounded-full border border-white/25"
                       style={{ background: plan.theme[k] }}
                     />
                   ))}
@@ -920,27 +907,27 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
 
               {plan.thinking.photo_notes.length > 0 && (
                 <div className="mb-3.5 space-y-2">
-                  <div className="text-[11px] font-medium text-[#efd08e]/85">画面特征提取</div>
+                  <div className="text-xs font-medium text-[#efd08e]/85">画面特征提取</div>
                   <div className="grid gap-2 md:grid-cols-2">
                     {plan.thinking.photo_notes.map((note, idx) => {
                       const thumb = photos[idx];
                       return (
                         <div
                           key={idx}
-                          className="flex items-start gap-2.5 rounded-xl border border-[#efd08e]/14 bg-black/26 p-2.5"
+                          className="flex items-start gap-2.5 rounded-lg border border-[#f3e6cb]/10 bg-black/26 p-2.5"
                         >
                           {thumb ? (
                             <img
                               src={thumb.previewUrl}
                               alt={`参考图 ${idx + 1}`}
-                              className="h-11 w-11 shrink-0 rounded-md border border-[#efd08e]/25 object-cover"
+                              className="h-11 w-11 shrink-0 rounded-md border border-[#f3e6cb]/20 object-cover"
                             />
                           ) : (
-                            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#d4a353]/20 font-mono text-[10px] text-[#efd08e]">
+                            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#d4a353]/20 font-mono text-[10px] text-[#efd08e] tabular-nums">
                               #{idx + 1}
                             </span>
                           )}
-                          <p className="text-[11px] leading-relaxed text-[#f3e6cb]/82">{note}</p>
+                          <p className="text-xs leading-relaxed text-[#f3e6cb]/82">{note}</p>
                         </div>
                       );
                     })}
@@ -949,19 +936,19 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
               )}
 
               <div className="grid gap-3 md:grid-cols-[1.5fr_1fr]">
-                <div className="rounded-xl border border-[#efd08e]/12 bg-black/22 p-3">
-                  <div className="mb-1 text-[10px] tracking-wider text-[#efd08e]/75 uppercase">
+                <div className="rounded-lg border border-[#f3e6cb]/10 bg-black/22 p-3">
+                  <div className="mb-1 text-xs text-[#efd08e]/80">
                     故事脉络构思
                   </div>
-                  <p className="text-xs leading-relaxed text-[#f3e6cb]/86">
+                  <p className="text-xs leading-relaxed text-[#f3e6cb]/86 [text-wrap:pretty]">
                     {plan.thinking.story_concept || '已根据主题完成立体书分章舞台编排。'}
                   </p>
                 </div>
-                <div className="rounded-xl border border-[#efd08e]/12 bg-black/22 p-3">
-                  <div className="mb-1 text-[10px] tracking-wider text-[#efd08e]/75 uppercase">
+                <div className="rounded-lg border border-[#f3e6cb]/10 bg-black/22 p-3">
+                  <div className="mb-1 text-xs text-[#efd08e]/80">
                     画风与配色理由
                   </div>
-                  <p className="text-xs leading-relaxed text-[#f3e6cb]/82">
+                  <p className="text-xs leading-relaxed text-[#f3e6cb]/82 [text-wrap:pretty]">
                     {plan.thinking.style_reason || '选用与主题情绪匹配的纸艺绘本色调。'}
                   </p>
                 </div>
@@ -969,26 +956,26 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
             </div>
 
             {/* 书名副标题微调 + 分章舞台大纲卡片 */}
-            <div className="rounded-2xl border border-[#efd08e]/18 bg-[#120e0a]/62 p-4">
+            <div className="rounded-xl border border-[#f3e6cb]/10 bg-[#14110e]/85 p-3.5 sm:p-4">
               <div className="mb-3.5 grid gap-3 md:grid-cols-[1fr_1.4fr]">
                 <label className="block space-y-1">
-                  <span className="text-[10px] tracking-wider text-[#efd08e]/75 uppercase">书名（可直接改）</span>
+                  <span className="text-xs text-[#efd08e]/80">书名（可直接改）</span>
                   <input
                     type="text"
                     disabled={busy}
                     value={plan.title}
                     onChange={(e) => setPlan({ ...plan, title: e.target.value })}
-                    className="w-full rounded-xl border border-[#efd08e]/22 bg-[#1e1711] px-3 py-2 font-serif text-base font-semibold text-[#f7ebd3] outline-none focus:border-[#d4a353]"
+                    className="w-full rounded-lg border border-[#f3e6cb]/14 bg-[#1c1814] px-3 py-2 font-serif text-base font-medium text-[#f7ebd3] outline-none transition-colors focus:border-[#d4a353]"
                   />
                 </label>
                 <label className="block space-y-1">
-                  <span className="text-[10px] tracking-wider text-[#efd08e]/75 uppercase">副标题</span>
+                  <span className="text-xs text-[#efd08e]/80">副标题</span>
                   <input
                     type="text"
                     disabled={busy}
                     value={plan.subtitle}
                     onChange={(e) => setPlan({ ...plan, subtitle: e.target.value })}
-                    className="w-full rounded-xl border border-[#efd08e]/18 bg-[#1e1711] px-3 py-2 text-xs text-[#f3e6cb]/88 outline-none focus:border-[#d4a353]"
+                    className="w-full rounded-lg border border-[#f3e6cb]/12 bg-[#1c1814] px-3 py-2 text-base text-[#f3e6cb]/88 outline-none transition-colors focus:border-[#d4a353] sm:text-xs"
                   />
                 </label>
               </div>
@@ -997,14 +984,14 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
                 {plan.chapters.map((ch, idx) => (
                   <div
                     key={`${ch.label}-${idx}`}
-                    className="flex flex-col gap-2 rounded-xl border border-[#efd08e]/18 bg-[#1b1510]/85 p-3.5"
+                    className="flex flex-col gap-2 rounded-xl border border-[#f3e6cb]/10 bg-[#1c1814] p-3.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[10px] tracking-wider text-[#efd08e]">
-                        CHAPTER {String(idx + 1).padStart(2, '0')}
+                      <span className="font-mono text-xs text-[#efd08e] tabular-nums">
+                        Chapter {String(idx + 1).padStart(2, '0')}
                         {ch.label ? ` · ${ch.label}` : ''}
                       </span>
-                      <span className="rounded-full border border-[#efd08e]/20 bg-white/[0.04] px-2 py-0.5 text-[10px] text-[#f3e6cb]/60">
+                      <span className="rounded-md border border-[#f3e6cb]/12 bg-white/[0.04] px-2 py-0.5 text-[11px] text-[#f3e6cb]/60">
                         {photoMode === 'redraw' ? '绘本重绘' : '含原图抠图'}
                       </span>
                     </div>
@@ -1015,7 +1002,7 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
                         value={ch.title}
                         onChange={(e) => updatePlanChapter(idx, { title: e.target.value })}
                         placeholder="章节标题"
-                        className="rounded-lg border border-[#efd08e]/18 bg-[#120e0a] px-2.5 py-1.5 font-serif text-sm text-[#f7ebd3] outline-none focus:border-[#d4a353]"
+                        className="rounded-lg border border-[#f3e6cb]/14 bg-[#14110e] px-2.5 py-1.5 font-serif text-base text-[#f7ebd3] outline-none transition-colors focus:border-[#d4a353] sm:text-sm"
                       />
                       <input
                         type="text"
@@ -1023,7 +1010,7 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
                         value={ch.place}
                         onChange={(e) => updatePlanChapter(idx, { place: e.target.value })}
                         placeholder="地点 · 时间"
-                        className="rounded-lg border border-[#efd08e]/14 bg-[#120e0a] px-2.5 py-1.5 text-[11px] text-[#f3e6cb]/80 outline-none focus:border-[#d4a353]"
+                        className="rounded-lg border border-[#f3e6cb]/12 bg-[#14110e] px-2.5 py-1.5 text-base text-[#f3e6cb]/80 outline-none transition-colors focus:border-[#d4a353] sm:text-xs"
                       />
                     </div>
                     <textarea
@@ -1032,9 +1019,9 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
                       value={ch.desc}
                       onChange={(e) => updatePlanChapter(idx, { desc: e.target.value })}
                       placeholder="章节导语"
-                      className="w-full resize-none rounded-lg border border-[#efd08e]/14 bg-[#120e0a] px-2.5 py-1.5 text-[11px] leading-relaxed text-[#f3e6cb]/78 outline-none focus:border-[#d4a353]"
+                      className="w-full resize-none rounded-lg border border-[#f3e6cb]/12 bg-[#14110e] px-2.5 py-1.5 text-base leading-relaxed text-[#f3e6cb]/78 outline-none transition-colors focus:border-[#d4a353] sm:text-xs"
                     />
-                    <div className="flex flex-wrap gap-1.5 pt-0.5 text-[10px]">
+                    <div className="flex flex-wrap gap-1.5 pt-0.5 text-[11px]">
                       <span className="rounded-md bg-white/[0.06] px-2 py-0.5 text-[#f3e6cb]/65">跨页底图</span>
                       <span className="rounded-md bg-white/[0.06] px-2 py-0.5 text-[#f3e6cb]/65">远景剪影</span>
                       <span className="rounded-md border border-[#efd08e]/25 bg-[#d4a353]/12 px-2 py-0.5 text-[#efd08e]">
@@ -1058,13 +1045,13 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
             </div>
 
             {/* 确认操作栏 */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-col-reverse gap-2.5 pt-1 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => setPlan(null)}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[#efd08e]/25 bg-white/5 px-3.5 py-2 text-xs text-[#f3e6cb]/85 transition hover:border-[#efd08e]/65 disabled:opacity-45"
+                  className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#f3e6cb]/15 bg-[#1e1a16] px-3.5 text-xs text-[#f3e6cb]/85 transition-colors hover:border-[#efd08e]/45 disabled:opacity-45 sm:flex-none"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
                   <span>修改主题或照片</span>
@@ -1073,7 +1060,7 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
                   type="button"
                   disabled={busy}
                   onClick={() => void handlePlan()}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[#efd08e]/25 bg-white/5 px-3.5 py-2 text-xs text-[#efd08e] transition hover:border-[#efd08e]/65 disabled:opacity-45"
+                  className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#f3e6cb]/15 bg-[#1e1a16] px-3.5 text-xs text-[#efd08e] transition-colors hover:border-[#efd08e]/45 disabled:opacity-45 sm:flex-none"
                 >
                   {planning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
                   <span>{planning ? '重新构思中...' : '重新思考一版'}</span>
@@ -1085,7 +1072,7 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
                 disabled={busy || isUserExhausted}
                 onClick={() => void handleConfirmAndGenerate()}
                 title={isUserExhausted ? userExhaustedMsg : undefined}
-                className="inline-flex items-center gap-2 rounded-full border border-[#efd08e]/70 bg-gradient-to-br from-[#b44332] to-[#7f281c] px-5 py-2.5 text-xs font-medium text-[#fff6e6] shadow-[0_8px_24px_rgba(158,54,40,0.48)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#efd08e]/35 bg-[#9e3628] px-5 text-sm font-medium text-[#fff6e6] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] transition-colors hover:bg-[#b23f2f] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
               >
                 {committing ? (
                   <>
@@ -1109,7 +1096,7 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
         )}
 
         {(error || isUserExhausted) && (
-          <div className="mt-4 rounded-xl border border-red-400/30 bg-red-500/15 px-3.5 py-2.5 text-xs text-red-200">
+          <div className="mt-4 rounded-xl border border-red-400/25 bg-red-500/12 px-3.5 py-2.5 text-xs text-red-200">
             {error || userExhaustedMsg}
           </div>
         )}

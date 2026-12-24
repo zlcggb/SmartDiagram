@@ -115,7 +115,8 @@ export const UNILUMIN_CHRISTMAS_BOOK_ZH: PopupBookSpec = {
           depth: 0.78,
           height: 1.95,
           yaw: -0.14,
-          motion: 'bob',
+          motion: 'walk',
+          motionTargetX: 0.22,
           hotspot: {
             title: '初次邂逅',
             body: '戴着毛绒圣诞帽与透明虹彩大蝴蝶结的少女，被雪地中的微光吸引，踮着脚尖好奇地靠近礼盒。',
@@ -202,7 +203,8 @@ export const UNILUMIN_CHRISTMAS_BOOK_ZH: PopupBookSpec = {
           depth: 0.76,
           height: 2.0,
           yaw: 0.14,
-          motion: 'bob',
+          motion: 'walk',
+          motionTargetX: 0.24,
           hotspot: {
             title: '揭开光之礼盒',
             body: '红斗篷少女满眼惊喜地打开礼盒，柔和而炽热的金色光流瞬间照亮她的微笑与整片雪原。',
@@ -304,7 +306,8 @@ export const UNILUMIN_CHRISTMAS_BOOK_ZH: PopupBookSpec = {
           depth: 0.78,
           height: 2.05,
           yaw: 0.14,
-          motion: 'bob',
+          motion: 'walk',
+          motionTargetX: 0.14,
           hotspot: {
             title: 'Merry Christmas from Unilumin!',
             body: '她左手托举发光的 U 礼盒，右手热情伸出：“愿你拥有一个闪耀而温暖的美好季节！”',
@@ -319,7 +322,7 @@ export const UNILUMIN_CHRISTMAS_BOOK_ZH: PopupBookSpec = {
           depth: 0.74,
           height: 1.65,
           yaw: -0.12,
-          motion: 'sway',
+          motion: 'wave',
           hotspot: {
             title: '欢聚雪人',
             body: '系着红围巾的小雪人守在礼盒与暖灯旁，与少女一同向所有朋友挥手致意。',
@@ -437,7 +440,8 @@ export const UNILUMIN_CHRISTMAS_BOOK_EN: PopupBookSpec = {
           depth: 0.78,
           height: 1.95,
           yaw: -0.14,
-          motion: 'bob',
+          motion: 'walk',
+          motionTargetX: 0.22,
           hotspot: {
             title: 'First Encounter',
             body: 'Drawn by the soft rainbow shimmer, she tiptoes closer in her fluffy Santa cape and iridescent ribbon bow.',
@@ -524,7 +528,8 @@ export const UNILUMIN_CHRISTMAS_BOOK_EN: PopupBookSpec = {
           depth: 0.76,
           height: 2.0,
           yaw: 0.14,
-          motion: 'bob',
+          motion: 'walk',
+          motionTargetX: 0.24,
           hotspot: {
             title: 'A Spark of Joy',
             body: 'With sparkling eyes and a gentle smile, she releases the warm golden light tucked inside the prism box.',
@@ -626,7 +631,8 @@ export const UNILUMIN_CHRISTMAS_BOOK_EN: PopupBookSpec = {
           depth: 0.78,
           height: 2.05,
           yaw: 0.14,
-          motion: 'bob',
+          motion: 'walk',
+          motionTargetX: 0.14,
           hotspot: {
             title: 'Merry Christmas from Unilumin!',
             body: 'Raising the glowing U gift box with a radiant smile: “Wishing You a Warm Season That Shines Bright.”',
@@ -641,7 +647,7 @@ export const UNILUMIN_CHRISTMAS_BOOK_EN: PopupBookSpec = {
           depth: 0.74,
           height: 1.65,
           yaw: -0.12,
-          motion: 'sway',
+          motion: 'wave',
           hotspot: {
             title: 'Cheerful Snowman',
             body: 'Dressed in a cozy red scarf beside glowing lanterns and presents, welcoming every reader to the finale.',

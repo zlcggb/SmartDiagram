@@ -126,54 +126,52 @@ export function PopupBookListPage() {
 
   return (
     <div
-      className="flex h-full w-full flex-col overflow-y-auto"
-      style={{
-        background: 'radial-gradient(ellipse at 50% 0%, #2c231b 0%, #17130f 55%, #100d0b 100%)',
-        color: '#f3e6cb',
-      }}
+      className="flex h-full w-full flex-col overflow-y-auto bg-[#151210] text-[#f3e6cb]"
     >
       {/* Top bar */}
-      <header className="flex shrink-0 items-center justify-between gap-4 border-b border-[#efd08e]/15 bg-[#16120e]/80 px-6 py-4 backdrop-blur-md">
-        <div className="flex items-center gap-3">
+      <header className="sticky top-0 z-30 flex shrink-0 items-center justify-between gap-3 border-b border-[#f3e6cb]/10 bg-[#151210]/92 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 backdrop-blur-md sm:px-6 sm:py-3.5">
+        <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#9e3628] font-serif text-sm font-bold text-[#fff6e6] shadow"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#9e3628] font-serif text-sm font-medium text-[#fff6e6] transition-colors hover:bg-[#b23f2f]"
             title="返回桌面"
           >
             纸
           </button>
-          <div>
-            <h1 className="font-serif text-lg font-semibold tracking-wide text-[#f3e6cb]">
+          <div className="min-w-0">
+            <h1 className="truncate font-serif text-base font-medium tracking-wide text-[#f3e6cb] sm:text-lg">
               AI 立体书工坊
             </h1>
-            <p className="text-[11px] text-[#f3e6cb]/60">
+            <p className="hidden text-xs text-[#f3e6cb]/55 sm:block">
               上传图片 · AI 自动分层与透明立牌 · 实时 24 折痕 3D 翻页
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
             onClick={() => navigate(`/popup/sample/${DEFAULT_SAMPLE_ID}`)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#efd08e]/30 bg-white/5 px-3.5 py-1.5 text-xs text-[#f3e6cb] transition hover:border-[#efd08e]"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#f3e6cb]/15 bg-[#1f1b17] px-3 text-xs text-[#f3e6cb] transition-colors hover:border-[#efd08e]/45"
           >
             <BookOpen className="h-3.5 w-3.5 text-[#efd08e]" />
-            <span>打开示例书</span>
+            <span className="sm:hidden">示例书</span>
+            <span className="hidden sm:inline">打开示例书</span>
           </button>
           <button
             type="button"
             disabled={creating}
             onClick={() => void handleCreateBlank()}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#efd08e]/30 bg-white/5 px-3.5 py-1.5 text-xs text-[#f3e6cb] transition hover:border-[#efd08e] disabled:opacity-50"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#f3e6cb]/15 bg-[#1f1b17] px-3 text-xs text-[#f3e6cb] transition-colors hover:border-[#efd08e]/45 disabled:opacity-50"
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>新建空白书</span>
+            <span className="sm:hidden">空白书</span>
+            <span className="hidden sm:inline">新建空白书</span>
           </button>
           <button
             type="button"
             onClick={scrollToCreator}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#efd08e]/60 bg-gradient-to-br from-[#ad3d2e] to-[#7f281c] px-4 py-1.5 text-xs font-medium text-[#fff6e6] shadow-lg transition hover:brightness-110"
+            className="hidden h-9 items-center gap-1.5 rounded-lg border border-[#efd08e]/30 bg-[#9e3628] px-3.5 text-xs font-medium text-[#fff6e6] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] transition-colors hover:bg-[#b23f2f] sm:inline-flex"
           >
             <Sparkles className="h-3.5 w-3.5" />
             <span>AI 创作立体书</span>
@@ -181,9 +179,9 @@ export function PopupBookListPage() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-7">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 pb-[max(2rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-7">
         {error && (
-          <div className="mb-5 rounded-xl border border-red-400/30 bg-red-500/15 px-4 py-2.5 text-xs text-red-200">
+          <div className="mb-5 rounded-xl border border-red-400/25 bg-red-500/12 px-4 py-2.5 text-xs text-red-200">
             {error}
           </div>
         )}
@@ -195,14 +193,14 @@ export function PopupBookListPage() {
         <section className="mb-10">
           <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
             <div>
-              <div className="mb-1 text-[10px] tracking-[0.16em] text-[#efd08e] uppercase">
-                SAMPLE GALLERY · 免登录可体验
+              <div className="mb-1 text-xs text-[#efd08e]/85">
+                精选示例 · 免登录可直接翻阅
               </div>
-              <h2 className="font-serif text-lg font-semibold text-[#f3e6cb]">
+              <h2 className="font-serif text-lg font-medium text-[#f3e6cb]">
                 精选示例书画廊
               </h2>
             </div>
-            <p className="text-[11px] text-[#f3e6cb]/60">
+            <p className="text-xs text-[#f3e6cb]/55 tabular-nums">
               共 {SAMPLE_BOOKS.length} 本绘本示例 · 含 24 折痕 3D 翻页与透明分层立牌
             </p>
           </div>
@@ -211,37 +209,37 @@ export function PopupBookListPage() {
               <article
                 key={sample.id}
                 onClick={() => navigate(`/popup/sample/${sample.id}`)}
-                className="group flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-[#efd08e]/20 bg-[#1e1813]/85 shadow-lg transition hover:-translate-y-0.5 hover:border-[#efd08e]/60"
+                className="group flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-[#f3e6cb]/10 bg-[#1c1814] transition-colors hover:border-[#efd08e]/35"
               >
-                <div className="relative h-52 overflow-hidden" style={{ background: sample.spec.theme.cover }}>
+                <div className="relative aspect-[16/10] overflow-hidden" style={{ background: sample.spec.theme.cover }}>
                   <img
                     src={sample.coverUrl}
                     alt={sample.title}
-                    className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                    className="h-full w-full object-cover transition-opacity duration-200 group-hover:opacity-95"
                   />
-                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-black/10" />
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-black/10" />
                   <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
                     {idx === 0 && (
-                      <span className="rounded-full border border-[#efd08e]/50 bg-[#9e3628]/90 px-2 py-0.5 text-[10px] font-medium text-[#fff6e6]">
+                      <span className="rounded-md bg-[#9e3628]/92 px-2 py-0.5 text-[11px] font-medium text-[#fff6e6]">
                         精选推荐
                       </span>
                     )}
                     {sample.specEn && (
-                      <span className="rounded-full border border-[#efd08e]/45 bg-[#15110d]/75 px-2 py-0.5 text-[10px] font-medium text-[#efd08e] backdrop-blur-sm">
+                      <span className="rounded-md border border-[#f3e6cb]/15 bg-[#151210]/80 px-2 py-0.5 text-[11px] font-medium text-[#efd08e] backdrop-blur-sm">
                         中 / EN
                       </span>
                     )}
                   </div>
-                  <span className="absolute top-2.5 right-2.5 rounded-full border border-white/15 bg-black/50 px-2 py-0.5 text-[10px] text-[#f3e6cb]/90 backdrop-blur-sm">
+                  <span className="absolute top-2.5 right-2.5 rounded-md border border-white/12 bg-black/55 px-2 py-0.5 text-[11px] text-[#f3e6cb]/90 tabular-nums backdrop-blur-sm">
                     {sample.spec.chapters.length} 章
                   </span>
                 </div>
                 <div className="flex flex-1 flex-col justify-between gap-3 p-4">
                   <div>
-                    <h3 className="font-serif text-base font-semibold text-[#f3e6cb]">
+                    <h3 className="font-serif text-base font-medium text-[#f3e6cb]">
                       {sample.title}
                     </h3>
-                    <p className="mt-1 line-clamp-1 text-[11px] text-[#f3e6cb]/65">
+                    <p className="mt-1 line-clamp-1 text-xs text-[#f3e6cb]/60">
                       {sample.subtitle}
                     </p>
                   </div>
@@ -252,7 +250,7 @@ export function PopupBookListPage() {
                         e.stopPropagation();
                         navigate(`/popup/sample/${sample.id}`);
                       }}
-                      className="flex-1 rounded-full border border-[#efd08e]/50 bg-[#d4a353]/20 py-1.5 text-center text-xs font-medium text-[#efd08e] transition hover:bg-[#d4a353]/30"
+                      className="min-h-[38px] flex-1 rounded-lg border border-[#efd08e]/35 bg-[#d4a353]/15 py-1.5 text-center text-xs font-medium text-[#efd08e] transition-colors hover:bg-[#d4a353]/25"
                     >
                       预览
                     </button>
@@ -263,7 +261,7 @@ export function PopupBookListPage() {
                         e.stopPropagation();
                         void handleCloneSample(sample);
                       }}
-                      className="flex-1 rounded-full border border-[#efd08e]/25 bg-white/5 py-1.5 text-center text-xs text-[#f3e6cb] transition hover:border-[#efd08e]/60 disabled:opacity-50"
+                      className="min-h-[38px] flex-1 rounded-lg border border-[#f3e6cb]/14 bg-[#25211d] py-1.5 text-center text-xs text-[#f3e6cb] transition-colors hover:border-[#efd08e]/45 disabled:opacity-50"
                     >
                       复制并编辑
                     </button>
@@ -275,18 +273,18 @@ export function PopupBookListPage() {
                           void handleShareSampleEn(sample.id);
                         }}
                         title="一键复制英文版直达分享链接"
-                        className={`inline-flex shrink-0 items-center justify-center gap-1 rounded-full border px-3 py-1.5 text-xs transition ${
+                        className={`inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1 rounded-lg border px-3 py-1.5 text-xs transition-colors ${
                           copiedSampleId === sample.id
-                            ? 'border-emerald-400/55 bg-emerald-950/65 text-emerald-200'
-                            : 'border-[#efd08e]/25 bg-white/5 text-[#f3e6cb] hover:border-[#efd08e]/60 hover:text-[#efd08e]'
+                            ? 'border-emerald-400/45 bg-emerald-950/60 text-emerald-200'
+                            : 'border-[#f3e6cb]/14 bg-[#25211d] text-[#f3e6cb] hover:border-[#efd08e]/45 hover:text-[#efd08e]'
                         }`}
                       >
                         {copiedSampleId === sample.id ? (
-                          <Check className="h-3 w-3 text-emerald-300" />
+                          <Check className="h-3.5 w-3.5 text-emerald-300" />
                         ) : (
-                          <Share2 className="h-3 w-3 text-[#efd08e]" />
+                          <Share2 className="h-3.5 w-3.5 text-[#efd08e]" />
                         )}
-                        <span>{copiedSampleId === sample.id ? '已复制英文' : '分享英文'}</span>
+                        <span>{copiedSampleId === sample.id ? '已复制' : '分享英文'}</span>
                       </button>
                     )}
                   </div>
@@ -299,17 +297,17 @@ export function PopupBookListPage() {
         {/* My books list (history) */}
         <section>
           <div className="mb-4 flex items-center justify-between">
-            <h2 className="font-serif text-base font-semibold text-[#f3e6cb]">我的立体书</h2>
-            <span className="text-[11px] text-[#f3e6cb]/50">共 {books.length} 本</span>
+            <h2 className="font-serif text-base font-medium text-[#f3e6cb]">我的立体书</h2>
+            <span className="text-xs text-[#f3e6cb]/50 tabular-nums">共 {books.length} 本</span>
           </div>
 
           {!session?.user && (
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#efd08e]/22 bg-[#231b13]/75 px-4 py-3 text-xs text-[#f3e6cb]/80">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#f3e6cb]/10 bg-[#1c1814] px-4 py-3 text-xs text-[#f3e6cb]/75">
               <span>当前为访客体验空间，作品暂存于当前浏览器会话；登录账号后将自动认领并永久保存。</span>
               <button
                 type="button"
                 onClick={() => openLogin('登录后将自动认领并永久保存你的立体书')}
-                className="shrink-0 rounded-full border border-[#efd08e]/50 bg-[#9e3628]/85 px-3.5 py-1 text-[11px] font-medium text-[#fff6e6] transition hover:brightness-110"
+                className="min-h-[36px] shrink-0 rounded-lg border border-[#efd08e]/30 bg-[#9e3628] px-3.5 py-1.5 text-xs font-medium text-[#fff6e6] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] transition-colors hover:bg-[#b23f2f]"
               >
                 登录永久保存
               </button>
@@ -322,16 +320,16 @@ export function PopupBookListPage() {
               正在加载立体书列表...
             </div>
           ) : listError ? (
-            <div className="rounded-xl border border-red-400/30 bg-red-500/15 px-4 py-3 text-xs text-red-200">
+            <div className="rounded-xl border border-red-400/25 bg-red-500/12 px-4 py-3 text-xs text-red-200">
               {listError}
             </div>
           ) : books.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[#efd08e]/25 bg-[#1b1612]/60 px-6 py-12 text-center">
-              <p className="mb-4 text-xs text-[#f3e6cb]/70">还没有创建过立体书，回到上方主创作台试试吧。</p>
+            <div className="rounded-2xl border border-dashed border-[#f3e6cb]/15 bg-[#1c1814]/70 px-6 py-12 text-center">
+              <p className="mb-4 text-xs text-[#f3e6cb]/65">还没有创建过立体书，回到上方主创作台试试吧。</p>
               <button
                 type="button"
                 onClick={scrollToCreator}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#efd08e]/50 bg-[#9e3628] px-5 py-2 text-xs font-medium text-[#fff6e6]"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#efd08e]/30 bg-[#9e3628] px-5 py-2 text-xs font-medium text-[#fff6e6] transition-colors hover:bg-[#b23f2f]"
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 <span>去上方开始创作</span>
@@ -345,29 +343,29 @@ export function PopupBookListPage() {
                   <article
                     key={book.id}
                     onClick={() => navigate(`/popup/${book.id}`)}
-                    className="group flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-[#efd08e]/20 bg-[#1e1813]/85 transition hover:-translate-y-0.5 hover:border-[#d4a353]"
+                    className="group flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-[#f3e6cb]/10 bg-[#1c1814] transition-colors hover:border-[#efd08e]/35"
                   >
-                    <div className="relative flex h-44 items-center justify-center overflow-hidden bg-[#14100d]">
+                    <div className="relative flex aspect-[16/10] items-center justify-center overflow-hidden bg-[#12100e]">
                       {book.cover_url ? (
                         <img
                           src={book.cover_url}
                           alt={book.title}
-                          className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                          className="h-full w-full object-cover transition-opacity duration-200 group-hover:opacity-95"
                         />
                       ) : (
                         <div className="flex flex-col items-center gap-1.5 text-[#efd08e]/45">
                           <BookOpen className="h-8 w-8" />
-                          <span className="font-serif text-[11px]">{book.title}</span>
+                          <span className="font-serif text-xs">{book.title}</span>
                         </div>
                       )}
                       <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
                         {book.is_public && book.share_slug && (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-950/75 px-2 py-0.5 text-[10px] text-emerald-200 backdrop-blur-sm">
-                            <Share2 className="h-2.5 w-2.5" />
+                          <span className="inline-flex items-center gap-1 rounded-md border border-emerald-400/30 bg-emerald-950/75 px-2 py-0.5 text-[11px] text-emerald-200 backdrop-blur-sm">
+                            <Share2 className="h-3 w-3" />
                             <span>已分享</span>
                           </span>
                         )}
-                        <span className="inline-flex items-center gap-1 rounded-full border border-[#efd08e]/25 bg-black/68 px-2 py-0.5 text-[10px] text-[#efd08e] backdrop-blur-sm">
+                        <span className="inline-flex items-center gap-1 rounded-md border border-[#f3e6cb]/12 bg-black/68 px-2 py-0.5 text-[11px] text-[#efd08e] backdrop-blur-sm">
                           {isGenerating && <Loader2 className="h-3 w-3 animate-spin" />}
                           <span>
                             {isGenerating
@@ -383,25 +381,26 @@ export function PopupBookListPage() {
                     </div>
                     <div className="flex flex-1 flex-col justify-between gap-3 p-4">
                       <div>
-                        <h3 className="truncate font-serif text-sm font-semibold text-[#f3e6cb]">
+                        <h3 className="truncate font-serif text-sm font-medium text-[#f3e6cb]">
                           {book.title}
                         </h3>
-                        <p className="mt-1 text-[11px] text-[#f3e6cb]/55">
+                        <p className="mt-1 text-xs text-[#f3e6cb]/55 tabular-nums">
                           {book.chapter_count} 章 · {book.layer_count} 个图层
                         </p>
                       </div>
-                      <div className="flex items-center justify-between text-[10px] text-[#f3e6cb]/45">
-                        <span>{book.updated_at ? new Date(book.updated_at).toLocaleString('zh-CN') : ''}</span>
+                      <div className="flex items-center justify-between text-[11px] text-[#f3e6cb]/48">
+                        <span className="tabular-nums">{book.updated_at ? new Date(book.updated_at).toLocaleString('zh-CN') : ''}</span>
                         <button
                           type="button"
                           title="删除"
+                          aria-label={`删除《${book.title}》`}
                           onClick={(e) => {
                             e.stopPropagation();
                             if (window.confirm(`确认删除《${book.title}》吗？`)) {
                               void removeBook(book.id);
                             }
                           }}
-                          className="rounded-md p-1 text-[#f3e6cb]/45 hover:bg-red-500/20 hover:text-red-300"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#f3e6cb]/48 transition-colors hover:bg-red-500/20 hover:text-red-300"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -414,7 +413,7 @@ export function PopupBookListPage() {
           )}
         </section>
 
-        <footer className="mt-10 border-t border-[#efd08e]/10 pt-4 text-center text-[11px] text-[#f3e6cb]/40">
+        <footer className="mt-10 border-t border-[#f3e6cb]/10 pt-4 text-center text-xs text-[#f3e6cb]/45">
           3D 折纸翻页物理引擎改编自 ihsekat/salsa-history-popup-book（CC BY 4.0）
         </footer>
       </main>
