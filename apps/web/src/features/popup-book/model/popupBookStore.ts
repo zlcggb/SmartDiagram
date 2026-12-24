@@ -28,6 +28,7 @@ interface StartBookGenerationPayload {
   uploaded_urls: string[];
   photo_mode?: PopupPhotoMode;
   style_preset?: PopupStylePreset;
+  bgm?: string;
   plan?: PopupPlanBook;
 }
 

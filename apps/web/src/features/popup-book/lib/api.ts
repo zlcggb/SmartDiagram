@@ -524,6 +524,7 @@ export async function streamGeneratePopupBook(
     uploaded_urls: string[];
     photo_mode?: PopupPhotoMode;
     style_preset?: PopupStylePreset;
+    bgm?: string;
     plan?: PopupPlanBook;
   },
   onEvent: (event: PopupGenerateStreamEvent) => void,

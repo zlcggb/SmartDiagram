@@ -333,7 +333,7 @@ export function PopupViewerCanvas({
 
   useEffect(() => {
     if (recordMode) return;
-    const sound = new PopupSoundscape();
+    const sound = new PopupSoundscape(specRef.current.bgm);
     soundRef.current = sound;
     if (!editable) {
       sound.start();
@@ -345,6 +345,10 @@ export function PopupViewerCanvas({
       soundRef.current = null;
     };
   }, [editable, recordMode]);
+
+  useEffect(() => {
+    soundRef.current?.setBgm(spec.bgm);
+  }, [spec.bgm]);
 
   useEffect(() => {
     if (!recordMode) return;
@@ -632,7 +636,9 @@ export function PopupViewerCanvas({
   return (
     <div
       ref={stageRef}
-      className="@container relative h-full w-full overflow-hidden select-none"
+      className={`@container overflow-hidden select-none ${
+        recordMode ? 'fixed inset-0 z-[9999]' : 'relative h-full w-full'
+      }`}
       style={{ background: stageBackground(spec.theme), color: '#f3e6cb' }}
     >
       {/* 3D Canvas Stage */}
@@ -976,7 +982,7 @@ export function PopupViewerCanvas({
 
         {/* Chapter heading */}
         {currentChapter && !isClosed && (
-          <div className={`${recordMode ? 'pt-6' : 'mt-3'} max-w-[min(640px,88%)] px-4 [text-shadow:0_2px_14px_rgba(0,0,0,0.55)] @md:mt-2 @md:max-w-[min(640px,70%)] @md:px-5`}>
+          <div className={`${recordMode ? 'px-7 pt-7' : 'mt-3 px-4'} max-w-[min(640px,88%)] [text-shadow:0_2px_14px_rgba(0,0,0,0.55)] @md:mt-2 @md:max-w-[min(640px,70%)] ${recordMode ? '@md:px-7 @md:pt-7' : '@md:px-5'}`}>
             {currentChapter.kicker && (
               <div className="mb-1.5 flex items-center gap-2 font-mono text-[11px] tracking-[0.08em] text-[#efd08e]">
                 <span className="h-px w-6 shrink-0 bg-[#efd08e]/65" />
@@ -1002,12 +1008,24 @@ export function PopupViewerCanvas({
 
         {/* Bottom-left chapter intro (desktop) */}
         {showStoryText && currentChapter?.desc && !isClosed && (
-          <div className="absolute bottom-5 left-5 max-w-[min(440px,42%)] [text-shadow:0_2px_12px_rgba(0,0,0,0.6)] @max-3xl:hidden">
+          <div
+            className={`absolute [text-shadow:0_2px_12px_rgba(0,0,0,0.6)] @max-3xl:hidden ${
+              recordMode
+                ? 'bottom-7 left-7 max-w-[min(460px,44%)]'
+                : 'bottom-5 left-5 max-w-[min(440px,42%)]'
+            }`}
+          >
             <div className="mb-1.5 flex items-center gap-1.5 font-mono text-[11px] tracking-[0.08em] text-[#efd08e]">
               <Feather className="h-3.5 w-3.5" />
               <span>{copy.chapterLabel}</span>
             </div>
-            <p className="line-clamp-4 font-serif text-[15px] leading-relaxed text-[#f6ead2]/90 [text-wrap:pretty]">{currentChapter.desc}</p>
+            <p
+              className={`font-serif leading-relaxed text-[#f6ead2]/90 [text-wrap:pretty] ${
+                recordMode ? 'text-[14px]' : 'line-clamp-4 text-[15px]'
+              }`}
+            >
+              {currentChapter.desc}
+            </p>
           </div>
         )}
 

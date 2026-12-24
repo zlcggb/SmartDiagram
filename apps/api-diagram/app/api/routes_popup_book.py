@@ -174,6 +174,7 @@ class GenerateBookPayload(BaseModel):
     chapter_count: int = Field(default=2, ge=1, le=6)
     photo_mode: Literal["redraw", "cutout"] = "redraw"
     style_preset: Literal["auto", "watercolor", "ink", "dunhuang", "papercraft"] = "auto"
+    bgm: str | None = Field(default=None, max_length=64)
     uploaded_urls: list[str] = Field(default_factory=list, max_length=6)
     plan: dict[str, Any] | None = None
 
@@ -554,6 +555,7 @@ async def api_generate_stream(
             uploaded_urls=payload.uploaded_urls,
             photo_mode=payload.photo_mode,
             style_preset=payload.style_preset,
+            bgm=payload.bgm,
             confirmed_plan=payload.plan,
             identity=identity,
             client_ip=client_ip,

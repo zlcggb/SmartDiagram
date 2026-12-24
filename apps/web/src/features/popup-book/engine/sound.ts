@@ -1,4 +1,76 @@
 const MASTER_GAIN = 0.36;
+const BGM_VOLUME = 0.55;
+
+export type PopupBgmId =
+  | 'christmas-suite'
+  | 'christmas-climax'
+  | 'piano-suite'
+  | 'piano-climax'
+  | 'piano-breeze';
+
+export interface PopupBgmPreset {
+  id: PopupBgmId;
+  label: string;
+  hint: string;
+  tracks: string[];
+  previewUrl: string;
+}
+
+export const DEFAULT_POPUP_BGM_ID: PopupBgmId = 'christmas-suite';
+
+export const POPUP_BGM_PRESETS: PopupBgmPreset[] = [
+  {
+    id: 'christmas-suite',
+    label: '冬日童话 · 联奏',
+    hint: '三段高潮随翻页递进',
+    tracks: [
+      '/popup-book/audio/bgm-climax-1.mp3',
+      '/popup-book/audio/bgm-climax-2.mp3',
+      '/popup-book/audio/bgm-climax-3.mp3',
+    ],
+    previewUrl: '/popup-book/audio/bgm-climax-3.mp3',
+  },
+  {
+    id: 'christmas-climax',
+    label: '冬日童话 · 辉煌高潮',
+    hint: '竖琴钟鸣巅峰乐段',
+    tracks: ['/popup-book/audio/bgm-climax-3.mp3'],
+    previewUrl: '/popup-book/audio/bgm-climax-3.mp3',
+  },
+  {
+    id: 'piano-suite',
+    label: '星光钢琴 · 联奏',
+    hint: '钢琴弦乐三段渐进',
+    tracks: [
+      '/popup-book/audio/bgm-piano-1.mp3',
+      '/popup-book/audio/bgm-piano-2.mp3',
+      '/popup-book/audio/bgm-piano-3.mp3',
+    ],
+    previewUrl: '/popup-book/audio/bgm-piano-3.mp3',
+  },
+  {
+    id: 'piano-climax',
+    label: '星光钢琴 · 温暖高潮',
+    hint: '满弦共鸣治愈副歌',
+    tracks: ['/popup-book/audio/bgm-piano-3.mp3'],
+    previewUrl: '/popup-book/audio/bgm-piano-3.mp3',
+  },
+  {
+    id: 'piano-breeze',
+    label: '星光钢琴 · 灵动跃步',
+    hint: '轻快钢琴跃动旋律',
+    tracks: ['/popup-book/audio/bgm-piano-2.mp3'],
+    previewUrl: '/popup-book/audio/bgm-piano-2.mp3',
+  },
+];
+
+export function resolveBgmPreset(bgmId?: string | null): PopupBgmPreset {
+  if (bgmId) {
+    const found = POPUP_BGM_PRESETS.find((preset) => preset.id === bgmId);
+    if (found) return found;
+  }
+  return POPUP_BGM_PRESETS[0];
+}
 
 interface ChordPalette {
   /** 每个小节的和弦根音与延音（低-中音区 MIDI） */
@@ -78,25 +150,29 @@ function createImpulseBuffer(ctx: AudioContext, seconds = 2.2, decay = 2.4): Aud
 }
 
 /**
- * 零依赖纯 Web Audio 舒缓音乐盒 & 氛围垫音合成器
- * 支持：分章和声切换、首次交互自动解锁、立体声混响、柔和翻页与热点提示音。
+ * 立体书真实配乐与轻柔音效控制器：
+ * - 支持多组精选高潮 MP3 曲库切换（按章节递进或单段循环 + 淡入淡出）
+ * - 翻页沙沙声与热点叮咚提示音继续使用轻量 Web Audio 实时合成
  */
 export class PopupSoundscape {
   private ctx: AudioContext | null = null;
-  private masterGain: GainNode | null = null;
-  private dryBus: GainNode | null = null;
+  private sfxGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+
+  private bgmId: PopupBgmId;
+  private tracks: HTMLAudioElement[] = [];
+  private trackEndedHandlers: Array<() => void> = [];
+  private fadeTimers = new Map<HTMLAudioElement, number>();
+  private activeTrackIdx = 0;
 
   private muted = false;
   private started = false;
   private disposed = false;
   private chapterIndex = 0;
-  private step = 0;
-  private lastMidi: number | null = null;
-  private noteTimer: number | null = null;
   private unlockBound = false;
 
-  constructor() {
+  constructor(bgmId?: string | null) {
+    this.bgmId = resolveBgmPreset(bgmId).id;
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.handleVisibility);
     }
@@ -110,52 +186,60 @@ export class PopupSoundscape {
     if (this.disposed) return;
     this.muted = false;
     this.started = true;
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-
-    if (ctx.state === 'suspended') {
-      this.bindUnlockOnce();
-      void ctx.resume().then(() => {
-        if (this.disposed || this.muted || !this.ctx || this.ctx.state !== 'running') return;
-        this.fadeMaster(MASTER_GAIN, 1.0);
-        this.startScheduler();
-      }).catch(() => {
-        // 等待用户手势解锁
-      });
-      return;
-    }
-
-    this.fadeMaster(MASTER_GAIN, 0.9);
-    this.startScheduler();
+    this.ensureContext();
+    const preset = resolveBgmPreset(this.bgmId);
+    this.playTrack(this.chapterIndex % preset.tracks.length, 800, false);
   }
 
   public setMuted(muted: boolean): void {
     if (this.disposed) return;
     this.muted = muted;
     if (muted) {
-      this.stopScheduler();
-      this.fadeMaster(0.0001, 0.35);
+      this.unbindUnlock();
+      this.tracks.forEach((audio) => {
+        if (!audio.paused || audio.volume > 0) {
+          this.fadeAudio(audio, 0, 350, () => {
+            if (this.muted || this.disposed) {
+              audio.pause();
+            }
+          });
+        }
+      });
       return;
     }
     this.start();
+  }
+
+  public setBgm(bgmId?: string | null): void {
+    if (this.disposed) return;
+    const preset = resolveBgmPreset(bgmId);
+    if (preset.id === this.bgmId) return;
+    this.bgmId = preset.id;
+    this.teardownTracks();
+    this.activeTrackIdx = this.chapterIndex % preset.tracks.length;
+    if (!this.muted && this.started) {
+      this.playTrack(this.activeTrackIdx, 700, true);
+    }
   }
 
   public setChapter(index: number): void {
     const next = Math.max(0, Math.floor(index));
     if (next === this.chapterIndex) return;
     this.chapterIndex = next;
-    this.step = 0;
-    this.lastMidi = null;
-    if (!this.muted && this.ctx?.state === 'running') {
-      const palette = this.currentPalette();
-      this.playPadChord(palette.pads[0], 4.6);
+    const preset = resolveBgmPreset(this.bgmId);
+    const nextTrackIdx = next % preset.tracks.length;
+    if (!this.muted && this.started && !this.disposed && nextTrackIdx !== this.activeTrackIdx) {
+      this.playTrack(nextTrackIdx, 700, true);
     }
   }
 
   public playPageTurn(): void {
     if (this.muted || this.disposed) return;
-    const ctx = this.ctx;
-    if (!ctx || ctx.state !== 'running' || !this.masterGain || !this.noiseBuffer) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain || !this.noiseBuffer) return;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
 
     const now = ctx.currentTime;
     const src = ctx.createBufferSource();
@@ -169,27 +253,30 @@ export class PopupSoundscape {
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.085, now + 0.035);
+    gain.gain.linearRampToValueAtTime(0.11, now + 0.035);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(this.masterGain);
+    gain.connect(this.sfxGain);
 
     src.start(now, Math.random() * 0.2, 0.2);
   }
 
   public playChime(): void {
     if (this.muted || this.disposed) return;
-    const ctx = this.ctx;
-    if (!ctx || ctx.state !== 'running') return;
-    const palette = this.currentPalette();
-    const notes = palette.melodies[this.step % palette.melodies.length];
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+    const palette = CHAPTER_PALETTES[this.chapterIndex % CHAPTER_PALETTES.length];
+    const notes = palette.melodies[0];
     const base = notes[Math.min(notes.length - 2, 2)] ?? 72;
-    this.playMusicBoxNote(base, 0.12, 2.0);
+    this.playChimeNote(base, 0.14, 1.6);
     window.setTimeout(() => {
       if (!this.disposed && !this.muted) {
-        this.playMusicBoxNote(base + 4, 0.09, 2.4);
+        this.playChimeNote(base + 4, 0.1, 1.9);
       }
     }, 110);
   }
@@ -197,23 +284,160 @@ export class PopupSoundscape {
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.stopScheduler();
     this.unbindUnlock();
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.handleVisibility);
     }
+
+    this.teardownTracks();
+
     const ctx = this.ctx;
     this.ctx = null;
-    this.masterGain = null;
-    this.dryBus = null;
+    this.sfxGain = null;
     this.noiseBuffer = null;
     if (ctx && ctx.state !== 'closed') {
       void ctx.close().catch(() => {});
     }
   }
 
-  private currentPalette(): ChordPalette {
-    return CHAPTER_PALETTES[this.chapterIndex % CHAPTER_PALETTES.length];
+  private teardownTracks(): void {
+    this.fadeTimers.forEach((timerId) => window.clearInterval(timerId));
+    this.fadeTimers.clear();
+
+    this.tracks.forEach((audio, idx) => {
+      const handler = this.trackEndedHandlers[idx];
+      if (handler) {
+        audio.removeEventListener('ended', handler);
+      }
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+    });
+    this.tracks = [];
+    this.trackEndedHandlers = [];
+  }
+
+  private ensureTracks(): HTMLAudioElement[] {
+    if (this.tracks.length > 0 || typeof Audio === 'undefined') {
+      return this.tracks;
+    }
+
+    const preset = resolveBgmPreset(this.bgmId);
+    this.tracks = preset.tracks.map((src, idx) => {
+      const audio = new Audio(src);
+      audio.preload = 'auto';
+      audio.loop = false;
+      audio.volume = 0;
+
+      const onEnded = () => {
+        if (this.disposed || this.muted || !this.started) return;
+        if (idx !== this.activeTrackIdx) return;
+        if (this.tracks.length === 1) {
+          this.playTrack(0, 500, true);
+          return;
+        }
+        const nextIdx = (idx + 1) % this.tracks.length;
+        this.playTrack(nextIdx, 700, true);
+      };
+      audio.addEventListener('ended', onEnded);
+      this.trackEndedHandlers.push(onEnded);
+      return audio;
+    });
+
+    return this.tracks;
+  }
+
+  private clearFade(audio: HTMLAudioElement): void {
+    const existing = this.fadeTimers.get(audio);
+    if (existing !== undefined) {
+      window.clearInterval(existing);
+      this.fadeTimers.delete(audio);
+    }
+  }
+
+  private fadeAudio(
+    audio: HTMLAudioElement,
+    targetVol: number,
+    durationMs: number,
+    onDone?: () => void
+  ): void {
+    this.clearFade(audio);
+    const target = Math.max(0, Math.min(1, targetVol));
+    if (durationMs <= 20 || typeof window === 'undefined') {
+      audio.volume = target;
+      onDone?.();
+      return;
+    }
+
+    const startVol = audio.volume;
+    const startAt = performance.now();
+    const timerId = window.setInterval(() => {
+      if (this.disposed) {
+        this.clearFade(audio);
+        return;
+      }
+      const progress = Math.min(1, (performance.now() - startAt) / durationMs);
+      audio.volume = Math.max(0, Math.min(1, startVol + (target - startVol) * progress));
+      if (progress >= 1) {
+        this.clearFade(audio);
+        onDone?.();
+      }
+    }, 30);
+    this.fadeTimers.set(audio, timerId);
+  }
+
+  private playTrack(index: number, fadeInMs: number, restart: boolean): void {
+    if (this.disposed || this.muted) return;
+    const tracks = this.ensureTracks();
+    if (tracks.length === 0) return;
+
+    const safeIdx = ((index % tracks.length) + tracks.length) % tracks.length;
+    const nextAudio = tracks[safeIdx];
+
+    tracks.forEach((audio, idx) => {
+      if (idx === safeIdx) return;
+      if (!audio.paused || audio.volume > 0) {
+        this.fadeAudio(audio, 0, 550, () => {
+          if (idx !== this.activeTrackIdx || this.muted || this.disposed) {
+            audio.pause();
+          }
+        });
+      }
+    });
+
+    this.activeTrackIdx = safeIdx;
+    if (restart) {
+      try {
+        nextAudio.currentTime = 0;
+      } catch {
+        // 尚未加载元数据时忽略seek错误
+      }
+    }
+
+    if (!nextAudio.paused && !restart) {
+      this.fadeAudio(nextAudio, BGM_VOLUME, fadeInMs);
+      return;
+    }
+
+    if (nextAudio.paused) {
+      nextAudio.volume = 0;
+    }
+    const playPromise = nextAudio.play();
+    if (playPromise && typeof playPromise.then === 'function') {
+      void playPromise
+        .then(() => {
+          if (this.disposed || this.muted || safeIdx !== this.activeTrackIdx) {
+            nextAudio.pause();
+            return;
+          }
+          this.fadeAudio(nextAudio, BGM_VOLUME, fadeInMs);
+        })
+        .catch(() => {
+          this.bindUnlockOnce();
+        });
+    } else {
+      this.fadeAudio(nextAudio, BGM_VOLUME, fadeInMs);
+    }
   }
 
   private ensureContext(): AudioContext | null {
@@ -225,57 +449,9 @@ export class PopupSoundscape {
     if (!Ctor) return null;
 
     const ctx = new Ctor();
-    const master = ctx.createGain();
-    master.gain.value = 0.0001;
-
-    const compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.value = -16;
-    compressor.knee.value = 24;
-    compressor.ratio.value = 3;
-    compressor.attack.value = 0.015;
-    compressor.release.value = 0.2;
-
-    const dry = ctx.createGain();
-    dry.gain.value = 0.92;
-
-    dry.connect(compressor);
-    compressor.connect(master);
-    master.connect(ctx.destination);
-
-    // 程序化立体声混响
-    try {
-      const convolver = ctx.createConvolver();
-      convolver.buffer = createImpulseBuffer(ctx, 2.2, 2.4);
-      const wet = ctx.createGain();
-      wet.gain.value = 0.34;
-      dry.connect(convolver);
-      convolver.connect(wet);
-      wet.connect(compressor);
-    } catch {
-      // 忽略混响初始化失败，回退干声
-    }
-
-    // 轻柔回声反馈环
-    try {
-      const delay = ctx.createDelay(1.0);
-      delay.delayTime.value = 0.42;
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.value = 1100;
-      const fb = ctx.createGain();
-      fb.gain.value = 0.24;
-      const delayWet = ctx.createGain();
-      delayWet.gain.value = 0.22;
-
-      dry.connect(delay);
-      delay.connect(filter);
-      filter.connect(fb);
-      fb.connect(delay);
-      filter.connect(delayWet);
-      delayWet.connect(compressor);
-    } catch {
-      // 忽略回声初始化失败
-    }
+    const sfxGain = ctx.createGain();
+    sfxGain.gain.value = 0.65;
+    sfxGain.connect(ctx.destination);
 
     // 翻页白噪声缓冲
     const noiseLen = Math.max(1, Math.floor(ctx.sampleRate * 0.5));
@@ -286,76 +462,14 @@ export class PopupSoundscape {
     }
 
     this.ctx = ctx;
-    this.masterGain = master;
-    this.dryBus = dry;
+    this.sfxGain = sfxGain;
     this.noiseBuffer = noiseBuf;
     return ctx;
   }
 
-  private fadeMaster(target: number, duration: number): void {
+  private playChimeNote(midi: number, velocity: number, duration: number): void {
     const ctx = this.ctx;
-    const gain = this.masterGain;
-    if (!ctx || !gain) return;
-    const now = ctx.currentTime;
-    gain.gain.cancelScheduledValues(now);
-    gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value), now);
-    gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, target), now + Math.max(0.05, duration));
-  }
-
-  private startScheduler(): void {
-    if (this.noteTimer !== null || this.disposed || this.muted) return;
-    this.tick();
-  }
-
-  private stopScheduler(): void {
-    if (this.noteTimer !== null) {
-      window.clearTimeout(this.noteTimer);
-      this.noteTimer = null;
-    }
-  }
-
-  private tick = (): void => {
-    this.noteTimer = null;
-    if (this.disposed || this.muted || !this.ctx || this.ctx.state !== 'running') return;
-
-    const palette = this.currentPalette();
-    const bar = Math.floor(this.step / 4) % palette.pads.length;
-    const beat = this.step % 4;
-
-    if (beat === 0) {
-      this.playPadChord(palette.pads[bar], 4.8);
-    }
-
-    // 约 22% 留白营造呼吸感
-    if (beat === 0 || Math.random() > 0.22) {
-      const pool = palette.melodies[bar];
-      const midi = this.pickNextMidi(pool);
-      this.lastMidi = midi;
-      const velocity = beat === 0 ? 0.145 : 0.085 + Math.random() * 0.045;
-      this.playMusicBoxNote(midi, velocity, 2.5 + Math.random() * 0.8);
-      // 偶尔叠加轻盈高八度伴音
-      if (beat === 2 && Math.random() < 0.35 && midi + 12 <= 88) {
-        this.playMusicBoxNote(midi + 12, velocity * 0.38, 1.9);
-      }
-    }
-
-    this.step++;
-    const nextMs = Math.round(680 + Math.random() * 470);
-    this.noteTimer = window.setTimeout(this.tick, nextMs);
-  };
-
-  private pickNextMidi(pool: number[]): number {
-    if (this.lastMidi === null || pool.length <= 1) {
-      return pool[Math.floor(Math.random() * pool.length)];
-    }
-    const candidates = pool.filter((m) => Math.abs(m - this.lastMidi!) <= 7 && m !== this.lastMidi);
-    const list = candidates.length > 0 ? candidates : pool;
-    return list[Math.floor(Math.random() * list.length)];
-  }
-
-  private playMusicBoxNote(midi: number, velocity: number, duration: number): void {
-    const ctx = this.ctx;
-    const dest = this.dryBus;
+    const dest = this.sfxGain;
     if (!ctx || !dest) return;
 
     const now = ctx.currentTime;
@@ -363,14 +477,13 @@ export class PopupSoundscape {
 
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.0001, now);
-    env.gain.linearRampToValueAtTime(velocity, now + 0.012);
+    env.gain.linearRampToValueAtTime(velocity, now + 0.01);
     env.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
     lp.frequency.setValueAtTime(3400, now);
 
-    // 基频 + 2.0x 柔暖倍频 + 2.76x 钢片琴泛音
     const osc1 = ctx.createOscillator();
     osc1.type = 'sine';
     osc1.frequency.setValueAtTime(freq, now);
@@ -379,88 +492,29 @@ export class PopupSoundscape {
     osc2.type = 'sine';
     osc2.frequency.setValueAtTime(freq * 2.0, now);
     const g2 = ctx.createGain();
-    g2.gain.setValueAtTime(0.22, now);
-    g2.gain.exponentialRampToValueAtTime(0.001, now + duration * 0.55);
-
-    const osc3 = ctx.createOscillator();
-    osc3.type = 'sine';
-    osc3.frequency.setValueAtTime(freq * 2.76, now);
-    const g3 = ctx.createGain();
-    g3.gain.setValueAtTime(0.05, now);
-    g3.gain.exponentialRampToValueAtTime(0.001, now + Math.min(0.65, duration * 0.25));
+    g2.gain.setValueAtTime(0.2, now);
+    g2.gain.exponentialRampToValueAtTime(0.001, now + duration * 0.5);
 
     osc1.connect(env);
     osc2.connect(g2);
     g2.connect(env);
-    osc3.connect(g3);
-    g3.connect(env);
     env.connect(lp);
-
-    if (typeof ctx.createStereoPanner === 'function') {
-      const panner = ctx.createStereoPanner();
-      panner.pan.value = (Math.random() * 2 - 1) * 0.42;
-      lp.connect(panner);
-      panner.connect(dest);
-    } else {
-      lp.connect(dest);
-    }
+    lp.connect(dest);
 
     osc1.start(now);
     osc2.start(now);
-    osc3.start(now);
-    const stopAt = now + duration + 0.08;
+    const stopAt = now + duration + 0.06;
     osc1.stop(stopAt);
     osc2.stop(stopAt);
-    osc3.stop(stopAt);
-  }
-
-  private playPadChord(midis: number[], duration: number): void {
-    const ctx = this.ctx;
-    const dest = this.dryBus;
-    if (!ctx || !dest) return;
-
-    const now = ctx.currentTime;
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(620, now);
-
-    const env = ctx.createGain();
-    env.gain.setValueAtTime(0.0001, now);
-    env.gain.linearRampToValueAtTime(0.045, now + 1.8);
-    env.gain.setValueAtTime(0.045, now + Math.max(1.85, duration - 2.2));
-    env.gain.exponentialRampToValueAtTime(0.0001, now + duration + 0.6);
-
-    lp.connect(env);
-    env.connect(dest);
-
-    const stopAt = now + duration + 0.7;
-    midis.forEach((midi, i) => {
-      const freq = midiToFreq(midi);
-      for (const detune of [-5, 5]) {
-        const osc = ctx.createOscillator();
-        osc.type = i === 0 ? 'triangle' : 'sine';
-        osc.frequency.setValueAtTime(freq, now);
-        osc.detune.setValueAtTime(detune, now);
-        const voiceGain = ctx.createGain();
-        voiceGain.gain.value = 1 / (midis.length * 2.2);
-        osc.connect(voiceGain);
-        voiceGain.connect(lp);
-        osc.start(now);
-        osc.stop(stopAt);
-      }
-    });
   }
 
   private handleUnlock = (): void => {
     this.unbindUnlock();
     if (this.disposed || this.muted || !this.started) return;
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    void ctx.resume().then(() => {
-      if (this.disposed || this.muted || !this.ctx || this.ctx.state !== 'running') return;
-      this.fadeMaster(MASTER_GAIN, 0.9);
-      this.startScheduler();
-    }).catch(() => {});
+    if (this.ctx && this.ctx.state === 'suspended') {
+      void this.ctx.resume().catch(() => {});
+    }
+    this.playTrack(this.activeTrackIdx, 800, false);
   };
 
   private bindUnlockOnce(): void {
@@ -478,18 +532,19 @@ export class PopupSoundscape {
   }
 
   private handleVisibility = (): void => {
-    if (this.disposed || !this.ctx) return;
+    if (this.disposed) return;
     if (document.hidden) {
-      this.stopScheduler();
-      if (this.ctx.state === 'running') {
+      this.fadeTimers.forEach((timerId) => window.clearInterval(timerId));
+      this.fadeTimers.clear();
+      this.tracks.forEach((audio) => audio.pause());
+      if (this.ctx && this.ctx.state === 'running') {
         void this.ctx.suspend().catch(() => {});
       }
     } else if (!this.muted && this.started) {
-      void this.ctx.resume().then(() => {
-        if (!this.disposed && !this.muted && this.ctx?.state === 'running') {
-          this.startScheduler();
-        }
-      }).catch(() => {});
+      if (this.ctx && this.ctx.state === 'suspended') {
+        void this.ctx.resume().catch(() => {});
+      }
+      this.playTrack(this.activeTrackIdx, 600, false);
     }
   };
 }

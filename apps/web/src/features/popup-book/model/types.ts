@@ -76,6 +76,7 @@ export interface PopupBookSpec {
   version: 1;
   title: string;
   subtitle?: string;
+  bgm?: string;
   theme: PopupTheme;
   cover?: PopupCover;
   chapters: PopupChapter[];

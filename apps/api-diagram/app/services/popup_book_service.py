@@ -217,6 +217,7 @@ class PopupBookSpecModel(BaseModel):
     version: Literal[1] = 1
     title: str = Field(default="未命名立体书", min_length=1, max_length=120)
     subtitle: str | None = Field(default=None, max_length=120)
+    bgm: str | None = Field(default=None, max_length=64)
     theme: PopupThemeModel = Field(default_factory=PopupThemeModel)
     cover: PopupCoverModel | None = None
     chapters: list[PopupChapterModel] = Field(min_length=1, max_length=8)

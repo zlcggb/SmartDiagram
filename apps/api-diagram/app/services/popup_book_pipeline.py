@@ -1013,6 +1013,7 @@ async def generate_book_stream(
     uploaded_urls: list[str],
     photo_mode: PhotoMode = "redraw",
     style_preset: StylePreset = "auto",
+    bgm: str | None = None,
     confirmed_plan: dict[str, Any] | None = None,
     identity: ResolvedIdentity | None = None,
     client_ip: str = "unknown",
@@ -1117,6 +1118,8 @@ async def generate_book_stream(
             "cover": {"layout": "fullbleed", "foil": "gold"},
             "chapters": chapters,
         }
+        if bgm and bgm.strip():
+            spec["bgm"] = bgm.strip()[:64]
 
         def snapshot() -> dict[str, Any]:
             for ci, layers in enumerate(layer_meta):

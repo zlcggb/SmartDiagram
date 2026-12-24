@@ -6,10 +6,13 @@ import {
   ImagePlus,
   Loader2,
   Lock,
+  Music,
   Palette,
+  Play,
   RefreshCw,
   Scissors,
   Sparkles,
+  Square,
   Wand2,
   X,
 } from 'lucide-react';
@@ -24,6 +27,12 @@ import {
   streamPlanPopupBook,
   uploadPopupAsset,
 } from '../lib/api';
+import {
+  DEFAULT_POPUP_BGM_ID,
+  POPUP_BGM_PRESETS,
+  type PopupBgmId,
+  type PopupBgmPreset,
+} from '../engine/sound';
 import { usePopupBookStore } from '../model/popupBookStore';
 import type {
   PopupPhotoMode,
@@ -80,10 +89,13 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
   const mountedRef = useRef(true);
   const planAbortRef = useRef<AbortController | null>(null);
   const thoughtBoxRef = useRef<HTMLDivElement | null>(null);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const [topic, setTopic] = useState('');
   const [chapterCount, setChapterCount] = useState<number>(2);
   const [stylePreset, setStylePreset] = useState<PopupStylePreset>('auto');
+  const [bgmId, setBgmId] = useState<PopupBgmId>(DEFAULT_POPUP_BGM_ID);
+  const [previewingBgmId, setPreviewingBgmId] = useState<PopupBgmId | null>(null);
   const [photoMode, setPhotoMode] = useState<PopupPhotoMode>('redraw');
   const [photos, setPhotos] = useState<LocalPhoto[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -125,11 +137,48 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
     photosRef.current = photos;
   }, [photos]);
 
+  const stopPreviewBgm = () => {
+    const audio = previewAudioRef.current;
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+      previewAudioRef.current = null;
+    }
+    setPreviewingBgmId(null);
+  };
+
+  const togglePreviewBgm = (preset: PopupBgmPreset) => {
+    if (previewingBgmId === preset.id) {
+      stopPreviewBgm();
+      return;
+    }
+    stopPreviewBgm();
+    if (typeof Audio === 'undefined') return;
+    const audio = new Audio(preset.previewUrl);
+    audio.volume = 0.6;
+    audio.onended = () => {
+      if (previewAudioRef.current === audio) {
+        previewAudioRef.current = null;
+        setPreviewingBgmId(null);
+      }
+    };
+    previewAudioRef.current = audio;
+    setPreviewingBgmId(preset.id);
+    void audio.play().catch(() => {
+      if (previewAudioRef.current === audio) {
+        previewAudioRef.current = null;
+        setPreviewingBgmId(null);
+      }
+    });
+  };
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       planAbortRef.current?.abort();
+      stopPreviewBgm();
       for (const item of photosRef.current) {
         URL.revokeObjectURL(item.previewUrl);
       }
@@ -343,12 +392,14 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
         uploadedUrls = results.map((r) => r.url);
       }
       setCommitStage('正在进入 3D 舞台...');
+      stopPreviewBgm();
       const generationTask = startBookGeneration(created.id, {
         topic: topic.trim(),
         chapter_count: isGuest ? Math.min(plan.chapters.length, maxChapters) : plan.chapters.length,
         uploaded_urls: uploadedUrls,
         photo_mode: photoMode,
         style_preset: stylePreset,
+        bgm: bgmId,
         plan,
       });
       syncQuota();
@@ -664,6 +715,59 @@ export function PopupCreatorStudio({ sectionId = 'popup-creator-studio' }: { sec
                         {opt.label}
                       </button>
                     ))}
+                  </div>
+                </div>
+
+                <div className="flex min-w-0 w-full items-center gap-1.5">
+                  <span className="mr-0.5 inline-flex shrink-0 items-center gap-1 text-xs text-[#f3e6cb]/55">
+                    <Music className="h-3.5 w-3.5" />
+                    <span>配乐</span>
+                  </span>
+                  <div className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-visible">
+                    {POPUP_BGM_PRESETS.map((preset) => {
+                      const selected = bgmId === preset.id;
+                      const playing = previewingBgmId === preset.id;
+                      return (
+                        <div
+                          key={preset.id}
+                          title={preset.hint}
+                          className={`inline-flex min-h-[36px] shrink-0 items-center rounded-lg border transition-colors ${
+                            selected
+                              ? 'border-[#efd08e]/50 bg-[#d4a353]/18 text-[#efd08e]'
+                              : 'border-[#f3e6cb]/12 bg-[#1e1a16] text-[#f3e6cb]/70 hover:border-[#efd08e]/40 hover:text-[#f3e6cb]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setBgmId(preset.id)}
+                            className="h-full px-2.5 py-1 text-xs disabled:opacity-50"
+                          >
+                            {preset.label}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            aria-label={playing ? `停止试听 ${preset.label}` : `试听 ${preset.label}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              togglePreviewBgm(preset);
+                            }}
+                            className={`mr-1 inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors disabled:opacity-50 ${
+                              playing
+                                ? 'bg-[#efd08e]/25 text-[#efd08e]'
+                                : 'text-[#f3e6cb]/55 hover:bg-white/10 hover:text-[#efd08e]'
+                            }`}
+                          >
+                            {playing ? (
+                              <Square className="h-3 w-3 fill-current" />
+                            ) : (
+                              <Play className="h-3 w-3 fill-current" />
+                            )}
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               </div>

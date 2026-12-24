@@ -144,7 +144,8 @@ export class PopupBookViewer {
       alpha: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.25));
+    const maxDpr = this.deterministic ? 3 : 2.25;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -984,7 +985,8 @@ export class PopupBookViewer {
     const r = host.getBoundingClientRect();
     this.width = Math.max(1, r.width);
     this.height = Math.max(1, r.height);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.25));
+    const maxDpr = this.deterministic ? 3 : 2.25;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.setSize(this.width, this.height, false);
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
